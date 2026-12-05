@@ -125,7 +125,7 @@ type AnalyticsUsage struct {
 	Delivered *int64  `json:"delivered,omitzero"`
 	Bounced   *int64  `json:"bounced,omitzero"`
 	Limit     *int64  `json:"limit,omitzero"`
-	// Tier: The plan: free, starter, growth or scale.
+	// Tier: The team's plan: free, starter, growth or scale. sent and limit are the quota of the owner who pays for the team, which every member's sends count aga
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -376,6 +376,8 @@ type Broadcast struct {
 	Metrics         *BroadcastMetrics `json:"metrics,omitzero"`
 	CreatedAt       string            `json:"created_at"`
 	UpdatedAt       string            `json:"updated_at"`
+	// Warnings: Not in Resend. Create, update and send responses only, and only when there is something to check. from_name_missing: the from address has no display n
+	Warnings []SendWarning `json:"warnings,omitzero"`
 }
 
 // BroadcastDetail: A broadcast with its latest 250 recipients and the links clicked in it.
@@ -413,15 +415,17 @@ type BroadcastDetail struct {
 	// ExpectedRecipients: Eligible recipients counted when the send was accepted
 	ExpectedRecipients Nullable[int64] `json:"expected_recipients,omitzero"`
 	// SendOverMinutes: Minutes the send is spread over from its start (scheduled_at, else queued_at); 0 means all at once
-	SendOverMinutes *int64                     `json:"send_over_minutes,omitzero"`
-	TrackOpens      *bool                      `json:"track_opens,omitzero"`
-	TrackClicks     *bool                      `json:"track_clicks,omitzero"`
-	RecipientCount  *int64                     `json:"recipient_count,omitzero"`
-	Metrics         *BroadcastMetrics          `json:"metrics,omitzero"`
-	CreatedAt       string                     `json:"created_at"`
-	UpdatedAt       string                     `json:"updated_at"`
-	Recipients      []BroadcastRecipientDetail `json:"recipients"`
-	Links           []BroadcastDetailLinksItem `json:"links"`
+	SendOverMinutes *int64            `json:"send_over_minutes,omitzero"`
+	TrackOpens      *bool             `json:"track_opens,omitzero"`
+	TrackClicks     *bool             `json:"track_clicks,omitzero"`
+	RecipientCount  *int64            `json:"recipient_count,omitzero"`
+	Metrics         *BroadcastMetrics `json:"metrics,omitzero"`
+	CreatedAt       string            `json:"created_at"`
+	UpdatedAt       string            `json:"updated_at"`
+	// Warnings: Not in Resend. Create, update and send responses only, and only when there is something to check. from_name_missing: the from address has no display n
+	Warnings   []SendWarning              `json:"warnings,omitzero"`
+	Recipients []BroadcastRecipientDetail `json:"recipients"`
+	Links      []BroadcastDetailLinksItem `json:"links"`
 }
 
 type BroadcastDetailLinksItem struct {
@@ -548,6 +552,8 @@ type BroadcastSendResult struct {
 	Metrics         *BroadcastMetrics `json:"metrics,omitzero"`
 	CreatedAt       string            `json:"created_at"`
 	UpdatedAt       string            `json:"updated_at"`
+	// Warnings: Not in Resend. Create, update and send responses only, and only when there is something to check. from_name_missing: the from address has no display n
+	Warnings []SendWarning `json:"warnings,omitzero"`
 	// Recipients: Contacts the send will reach
 	Recipients int64 `json:"recipients"`
 	// Skipped: Contacts left out: unsubscribed, suppressed or invalid
@@ -633,11 +639,11 @@ type ContactList struct {
 	New7d *int64 `json:"new_7d,omitzero"`
 	// New30d: Subscribed contacts added in the last 30 days
 	New30d *int64 `json:"new_30d,omitzero"`
-	// ContactLimit: The plan's contact limit, with any override for the account
+	// ContactLimit: The team's contact limit: the plan of the owner who pays for the team, with any override for that owner
 	ContactLimit *int64 `json:"contact_limit,omitzero"`
-	// ContactLimitBase: The plan's contact limit without overrides
+	// ContactLimitBase: The team's plan contact limit without overrides
 	ContactLimitBase *int64 `json:"contact_limit_base,omitzero"`
-	// Tier: The plan: free, starter, growth or scale.
+	// Tier: The team's plan (its paying owner's): free, starter, growth or scale.
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -783,7 +789,8 @@ type CreateBroadcastRequest struct {
 	// TopicID: Resend-compatible. Only contacts subscribed to this topic get the broadcast (their own opt-in, or the topic default), and its unsubscribe link and one
 	TopicID Nullable[string] `json:"topic_id,omitzero"`
 	// TemplateID: Not in Resend, and only on create (PATCH ignores it). Start from a template (id or alias): its current content, as the template editor shows it, is co
-	TemplateID  *string          `json:"template_id,omitzero"`
+	TemplateID *string `json:"template_id,omitzero"`
+	// From: Sender on a verified domain. Give it a display name, "Acme <updates@example.com>": without one most inboxes, Gmail among them, show the local part ("u
 	From        *string          `json:"from,omitzero"`
 	ReplyTo     Nullable[string] `json:"reply_to,omitzero"`
 	Subject     *string          `json:"subject,omitzero"`
@@ -1018,8 +1025,8 @@ type CreateTopicRequest struct {
 type CreateWebhookRequest struct {
 	// URL: The URL that will receive webhook POST requests: HTTPS on the standard port (443) of a public host
 	URL string `json:"url"`
-	// Events: List of event types to subscribe to. Legacy unprefixed email aliases are accepted and normalized to Resend-style email.* event names.
-	Events []string `json:"events"`
+	// Events: List of event types to subscribe to. Leave it out to subscribe to every event. Legacy unprefixed email aliases are accepted and normalized to Resend-s
+	Events []string `json:"events,omitzero"`
 	// Format: Payload format. standard is the signed JSON envelope; discord and slack post readable messages to a chat webhook URL. Detected from the URL when left
 	Format *string `json:"format,omitzero"`
 }
@@ -1365,8 +1372,11 @@ type GetCapabilitiesResponse struct {
 }
 
 type GetCapabilitiesResponseAccount struct {
-	// Tier: The plan: free, starter, growth or scale.
-	Tier   *string `json:"tier,omitzero"`
+	// Tier: The team's plan: free, starter, growth or scale, the same for every member's key; rate_limit.per_second follows it. A team that has no plan says free
+	Tier *string `json:"tier,omitzero"`
+	// PlanStatus: paid, free, or none for a team that has no plan yet and cannot send until it chooses one or is granted the free plan.
+	PlanStatus *string `json:"plan_status,omitzero"`
+	// Status: The account of the user who created the key.
 	Status *string `json:"status,omitzero"`
 }
 
@@ -2476,7 +2486,7 @@ type SendEmailRequest struct {
 	ReplyTo StringList `json:"reply_to,omitzero"`
 	// Subject: Email subject line
 	Subject *string `json:"subject,omitzero"`
-	// Tags: Up to 50 name/value pairs, returned on events and webhooks and filterable in logs
+	// Tags: Up to 50 name/value pairs. Returned by GET /v1/emails/{id} and on log events, and filterable in logs with tag=name:value. Webhook payloads do not incl
 	Tags []SendEmailRequestTagsItem `json:"tags,omitzero"`
 	// Headers: Custom headers, e.g. X-Entity-Ref-ID
 	Headers map[string]string `json:"headers,omitzero"`
@@ -2883,7 +2893,8 @@ type UpdateBroadcastRequest struct {
 	// TopicID: Resend-compatible. Only contacts subscribed to this topic get the broadcast (their own opt-in, or the topic default), and its unsubscribe link and one
 	TopicID Nullable[string] `json:"topic_id,omitzero"`
 	// TemplateID: Not in Resend, and only on create (PATCH ignores it). Start from a template (id or alias): its current content, as the template editor shows it, is co
-	TemplateID  *string          `json:"template_id,omitzero"`
+	TemplateID *string `json:"template_id,omitzero"`
+	// From: Sender on a verified domain. Give it a display name, "Acme <updates@example.com>": without one most inboxes, Gmail among them, show the local part ("u
 	From        *string          `json:"from,omitzero"`
 	ReplyTo     Nullable[string] `json:"reply_to,omitzero"`
 	Subject     *string          `json:"subject,omitzero"`
@@ -3098,7 +3109,7 @@ type UpdateTopicRequest struct {
 type UpdateWebhookRequest struct {
 	// URL: HTTPS on the standard port (443) of a public host
 	URL *string `json:"url,omitzero"`
-	// Events: List of event types to subscribe to. Legacy unprefixed email aliases are accepted and normalized to Resend-style email.* event names.
+	// Events: List of event types to subscribe to. Legacy unprefixed email aliases are accepted and normalized to Resend-style email.* event names. An unknown name
 	Events []string `json:"events,omitzero"`
 	// Active: Set to false to pause delivery without deleting the webhook
 	Active *bool   `json:"active,omitzero"`
@@ -3299,7 +3310,7 @@ type WebhookEvent struct {
 	CreatedAt     *string          `json:"created_at,omitzero"`
 	Status        *string          `json:"status,omitzero"`
 	NextAttemptAt Nullable[string] `json:"next_attempt_at,omitzero"`
-	// Payload: The body that was sent, parsed as JSON
+	// Payload: The body that was sent, parsed as JSON: { type, data, timestamp }. In email events data.to is every To address of the email; email.bounced adds bounce
 	Payload any `json:"payload,omitzero"`
 }
 
