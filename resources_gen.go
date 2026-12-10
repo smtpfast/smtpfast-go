@@ -24,6 +24,8 @@ type Service struct {
 	Team              *TeamService
 	Billing           *BillingService
 	Topics            *TopicsService
+	Events            *EventsService
+	Automations       *AutomationsService
 	Suppressions      *SuppressionsService
 	Broadcasts        *BroadcastsService
 	Templates         *TemplatesService
@@ -49,6 +51,8 @@ func newService(c *core) *Service {
 		Team:              newTeamService(c),
 		Billing:           newBillingService(c),
 		Topics:            newTopicsService(c),
+		Events:            newEventsService(c),
+		Automations:       newAutomationsService(c),
 		Suppressions:      newSuppressionsService(c),
 		Broadcasts:        newBroadcastsService(c),
 		Templates:         newTemplatesService(c),
@@ -349,6 +353,26 @@ func (s *EmailsService) ListClickedLinks(ctx context.Context, query *ListClicked
 	}
 	var out map[string]any
 	err := s.core.do(ctx, "GET", "/v1/emails/clicked-links", map[string]string{}, q, nil, false, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Validate: Validate an email address (POST /v1/emails/validate).
+func (s *EmailsService) Validate(ctx context.Context, params *ValidateEmailParams, opts ...RequestOption) (*EmailValidation, error) {
+	out := new(EmailValidation)
+	err := s.core.do(ctx, "POST", "/v1/emails/validate", map[string]string{}, nil, params, true, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ValidateBatch: Validate up to 100 addresses (POST /v1/emails/validate/batch).
+func (s *EmailsService) ValidateBatch(ctx context.Context, params *ValidateEmailBatchParams, opts ...RequestOption) (*EmailValidationList, error) {
+	out := new(EmailValidationList)
+	err := s.core.do(ctx, "POST", "/v1/emails/validate/batch", map[string]string{}, nil, params, true, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1754,6 +1778,344 @@ func (s *TopicsService) Delete(ctx context.Context, id string, opts ...RequestOp
 	return out, nil
 }
 
+// EventsService groups the events operations.
+type EventsService struct {
+	core *core
+}
+
+func newEventsService(c *core) *EventsService {
+	return &EventsService{
+		core: c,
+	}
+}
+
+// List: List events (GET /v1/events).
+func (s *EventsService) List(ctx context.Context, query *ListEventsQuery, opts ...RequestOption) (*ListEventsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.ContactID != nil {
+			setQuery(q, "contact_id", *query.ContactID)
+		}
+		if query.Email != nil {
+			setQuery(q, "email", *query.Email)
+		}
+		if query.Name != nil {
+			setQuery(q, "name", *query.Name)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	out := new(ListEventsResponse)
+	err := s.core.do(ctx, "GET", "/v1/events", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *EventsService) ListAll(ctx context.Context, query *ListEventsQuery, opts ...RequestOption) iter.Seq2[ContactEvent, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.ContactID != nil {
+			setQuery(q, "contact_id", *query.ContactID)
+		}
+		if query.Email != nil {
+			setQuery(q, "email", *query.Email)
+		}
+		if query.Name != nil {
+			setQuery(q, "name", *query.Name)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	return paginate[ContactEvent](ctx, s.core, "/v1/events", map[string]string{}, q, opts)
+}
+
+// Create: Send an event (POST /v1/events).
+func (s *EventsService) Create(ctx context.Context, params *SendEventRequest, opts ...RequestOption) (*CreateEventResponse, error) {
+	out := new(CreateEventResponse)
+	err := s.core.do(ctx, "POST", "/v1/events", map[string]string{}, nil, params, true, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Send: Send an event (Resend path) (POST /v1/events/send).
+func (s *EventsService) Send(ctx context.Context, params *SendEventRequest, opts ...RequestOption) (*SendEventResponse, error) {
+	out := new(SendEventResponse)
+	err := s.core.do(ctx, "POST", "/v1/events/send", map[string]string{}, nil, params, true, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AutomationsService groups the automations operations.
+type AutomationsService struct {
+	core *core
+	Runs *AutomationsRunsService
+}
+
+func newAutomationsService(c *core) *AutomationsService {
+	return &AutomationsService{
+		core: c,
+		Runs: newAutomationsRunsService(c),
+	}
+}
+
+// List: List automations (GET /v1/automations).
+func (s *AutomationsService) List(ctx context.Context, query *ListAutomationsQuery, opts ...RequestOption) (*ListAutomationsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Status != nil {
+			setQuery(q, "status", *query.Status)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	out := new(ListAutomationsResponse)
+	err := s.core.do(ctx, "GET", "/v1/automations", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *AutomationsService) ListAll(ctx context.Context, query *ListAutomationsQuery, opts ...RequestOption) iter.Seq2[AutomationSummary, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Status != nil {
+			setQuery(q, "status", *query.Status)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	return paginate[AutomationSummary](ctx, s.core, "/v1/automations", map[string]string{}, q, opts)
+}
+
+// Create: Create an automation (POST /v1/automations).
+func (s *AutomationsService) Create(ctx context.Context, params *CreateAutomationRequest, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get an automation (GET /v1/automations/{id}).
+func (s *AutomationsService) Get(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "GET", "/v1/automations/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Update: Update an automation (PATCH /v1/automations/{id}).
+func (s *AutomationsService) Update(ctx context.Context, id string, params *UpdateAutomationRequest, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "PATCH", "/v1/automations/{id}", map[string]string{"id": id}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Delete: Delete an automation (DELETE /v1/automations/{id}).
+func (s *AutomationsService) Delete(ctx context.Context, id string, opts ...RequestOption) (*DeleteAutomationResponse, error) {
+	out := new(DeleteAutomationResponse)
+	err := s.core.do(ctx, "DELETE", "/v1/automations/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Publish: Publish an automation (POST /v1/automations/{id}/publish).
+func (s *AutomationsService) Publish(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/publish", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Activate: Activate an automation (POST /v1/automations/{id}/activate).
+func (s *AutomationsService) Activate(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/activate", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Pause: Pause an automation (POST /v1/automations/{id}/pause).
+func (s *AutomationsService) Pause(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/pause", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Resume: Resume an automation (POST /v1/automations/{id}/resume).
+func (s *AutomationsService) Resume(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/resume", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Archive: Archive an automation (POST /v1/automations/{id}/archive).
+func (s *AutomationsService) Archive(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/archive", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GetMetrics: Get automation metrics (GET /v1/automations/{id}/metrics).
+func (s *AutomationsService) GetMetrics(ctx context.Context, id string, query *GetAutomationMetricsQuery, opts ...RequestOption) (*AutomationMetrics, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.From != nil {
+			setQuery(q, "from", *query.From)
+		}
+		if query.To != nil {
+			setQuery(q, "to", *query.To)
+		}
+		if query.Version != nil {
+			setQuery(q, "version", *query.Version)
+		}
+	}
+	out := new(AutomationMetrics)
+	err := s.core.do(ctx, "GET", "/v1/automations/{id}/metrics", map[string]string{"id": id}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AutomationsRunsService groups the automations.runs operations.
+type AutomationsRunsService struct {
+	core *core
+}
+
+func newAutomationsRunsService(c *core) *AutomationsRunsService {
+	return &AutomationsRunsService{
+		core: c,
+	}
+}
+
+// List: List automation runs (GET /v1/automations/{id}/runs).
+func (s *AutomationsRunsService) List(ctx context.Context, id string, query *ListAutomationRunsQuery, opts ...RequestOption) (*ListAutomationRunsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Status != nil {
+			setQuery(q, "status", *query.Status)
+		}
+		if query.ContactID != nil {
+			setQuery(q, "contact_id", *query.ContactID)
+		}
+		if query.Email != nil {
+			setQuery(q, "email", *query.Email)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	out := new(ListAutomationRunsResponse)
+	err := s.core.do(ctx, "GET", "/v1/automations/{id}/runs", map[string]string{"id": id}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *AutomationsRunsService) ListAll(ctx context.Context, id string, query *ListAutomationRunsQuery, opts ...RequestOption) iter.Seq2[AutomationRun, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Status != nil {
+			setQuery(q, "status", *query.Status)
+		}
+		if query.ContactID != nil {
+			setQuery(q, "contact_id", *query.ContactID)
+		}
+		if query.Email != nil {
+			setQuery(q, "email", *query.Email)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	return paginate[AutomationRun](ctx, s.core, "/v1/automations/{id}/runs", map[string]string{"id": id}, q, opts)
+}
+
+// Start: Start an automation run (POST /v1/automations/{id}/runs).
+func (s *AutomationsRunsService) Start(ctx context.Context, id string, params *StartAutomationRunRequest, opts ...RequestOption) (*AutomationRun, error) {
+	out := new(AutomationRun)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/runs", map[string]string{"id": id}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get an automation run (GET /v1/automations/{id}/runs/{runId}).
+func (s *AutomationsRunsService) Get(ctx context.Context, id string, runID string, opts ...RequestOption) (*AutomationRun, error) {
+	out := new(AutomationRun)
+	err := s.core.do(ctx, "GET", "/v1/automations/{id}/runs/{runId}", map[string]string{"id": id, "runId": runID}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Cancel: Cancel an automation run (POST /v1/automations/{id}/runs/{runId}/cancel).
+func (s *AutomationsRunsService) Cancel(ctx context.Context, id string, runID string, opts ...RequestOption) (*AutomationRun, error) {
+	out := new(AutomationRun)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/runs/{runId}/cancel", map[string]string{"id": id, "runId": runID}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SuppressionsService groups the suppressions operations.
 type SuppressionsService struct {
 	core *core
@@ -2200,7 +2562,7 @@ func (s *DomainsService) Get(ctx context.Context, id string, opts ...RequestOpti
 	return out, nil
 }
 
-// Update: Turn inbound receiving on or off (PATCH /v1/domains/{id}).
+// Update: Update domain settings (PATCH /v1/domains/{id}).
 func (s *DomainsService) Update(ctx context.Context, id string, params *UpdateDomainReceivingParams, opts ...RequestOption) (*UpdateDomainReceivingResponse, error) {
 	out := new(UpdateDomainReceivingResponse)
 	err := s.core.do(ctx, "PATCH", "/v1/domains/{id}", map[string]string{"id": id}, nil, params, false, out, opts)
