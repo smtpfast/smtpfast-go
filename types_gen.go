@@ -190,7 +190,7 @@ type Automation struct {
 	PausedDetail          Nullable[string] `json:"paused_detail,omitzero"`
 	PausedAt              Nullable[string] `json:"paused_at,omitzero"`
 	HasUnpublishedChanges bool             `json:"has_unpublished_changes"`
-	// Trigger: The published trigger
+	// Trigger: The published trigger, or the draft's before the first publish
 	Trigger     *AutomationTrigger     `json:"trigger"`
 	ActivatedAt Nullable[string]       `json:"activated_at,omitzero"`
 	ArchivedAt  Nullable[string]       `json:"archived_at,omitzero"`
@@ -204,27 +204,59 @@ type Automation struct {
 	Published *AutomationPublished `json:"published"`
 }
 
+// AutomationCondition: type condition (and a trigger's filter). Leaves by condition_met and condition_not_met connections.
+type AutomationCondition struct {
+	Type string `json:"type"`
+	// Field: rule: contact.<property>, or event.<property> on an event trigger
+	Field    *string `json:"field,omitzero"`
+	Operator *string `json:"operator,omitzero"`
+	// Value: rule: a string, number or boolean
+	Value Nullable[any] `json:"value,omitzero"`
+	// Rules: and, or: conditions, not nested
+	Rules []map[string]any `json:"rules,omitzero"`
+	// SegmentID: in_segment
+	SegmentID *string `json:"segment_id,omitzero"`
+	// TopicID: subscribed_to_topic
+	TopicID *string `json:"topic_id,omitzero"`
+	// StepKey: email_opened, email_clicked: an email step that always runs before this one
+	StepKey *string `json:"step_key,omitzero"`
+	// URL: email_clicked: only this link
+	URL *string `json:"url,omitzero"`
+	// EventName: event_since_entry
+	EventName *string `json:"event_name,omitzero"`
+}
+
 type AutomationConnection struct {
 	From string  `json:"from"`
 	To   string  `json:"to"`
 	Type *string `json:"type,omitzero"`
 }
 
+// AutomationDelayConfig: type delay: 1 minute to 90 days.
+type AutomationDelayConfig struct {
+	// Duration: Such as 30 minutes, 2 hours or 3 days
+	Duration string `json:"duration"`
+}
+
 type AutomationMetrics struct {
-	Object       string                       `json:"object"`
-	AutomationID string                       `json:"automation_id"`
-	From         string                       `json:"from"`
-	To           string                       `json:"to"`
-	Version      Nullable[int64]              `json:"version,omitzero"`
-	Entered      int64                        `json:"entered"`
-	Active       int64                        `json:"active"`
-	Completed    int64                        `json:"completed"`
-	Exited       int64                        `json:"exited"`
-	Failed       int64                        `json:"failed"`
-	GoalReached  int64                        `json:"goal_reached"`
-	GoalRate     *float64                     `json:"goal_rate"`
-	ExitReasons  map[string]int64             `json:"exit_reasons"`
-	Steps        []AutomationMetricsStepsItem `json:"steps"`
+	Object       string           `json:"object"`
+	AutomationID string           `json:"automation_id"`
+	From         string           `json:"from"`
+	To           string           `json:"to"`
+	Version      Nullable[int64]  `json:"version,omitzero"`
+	Entered      int64            `json:"entered"`
+	Active       int64            `json:"active"`
+	Completed    int64            `json:"completed"`
+	Exited       int64            `json:"exited"`
+	Failed       int64            `json:"failed"`
+	GoalReached  int64            `json:"goal_reached"`
+	GoalRate     *float64         `json:"goal_rate"`
+	ExitReasons  map[string]int64 `json:"exit_reasons"`
+	// WaitingToEnter: Contacts waiting to enter now: triggered while the hourly entry limit was used up. They enter in order as the limit allows, for as long as the automat
+	WaitingToEnter *int64 `json:"waiting_to_enter,omitzero"`
+	// EntryLimitPerHour: New runs the automation may start per hour (the plan's hourly send limit, a quarter of it in a new account's first week).
+	EntryLimitPerHour *int64                       `json:"entry_limit_per_hour,omitzero"`
+	Steps             []AutomationMetricsStepsItem `json:"steps"`
 }
 
 type AutomationMetricsStepsItem struct {
@@ -255,13 +287,14 @@ type AutomationPublished struct {
 }
 
 type AutomationRun struct {
-	Object       string               `json:"object"`
-	ID           string               `json:"id"`
-	AutomationID string               `json:"automation_id"`
-	Version      *int64               `json:"version"`
-	Status       string               `json:"status"`
-	ExitReason   *string              `json:"exit_reason"`
-	Contact      AutomationRunContact `json:"contact"`
+	Object       string  `json:"object"`
+	ID           string  `json:"id"`
+	AutomationID string  `json:"automation_id"`
+	Version      *int64  `json:"version"`
+	Status       string  `json:"status"`
+	ExitReason   *string `json:"exit_reason"`
+	// Contact: Null once the contact was deleted; the run stays, with exit_reason contact_deleted.
+	Contact *AutomationRunContact `json:"contact"`
 	// StepKey: The step the run is at
 	StepKey       *string          `json:"step_key"`
 	NextRunAt     Nullable[string] `json:"next_run_at,omitzero"`
@@ -274,6 +307,7 @@ type AutomationRun struct {
 	Steps []AutomationRunStepsItem `json:"steps,omitzero"`
 }
 
+// AutomationRunContact: Null once the contact was deleted; the run stays, with exit_reason contact_deleted.
 type AutomationRunContact struct {
 	ID    string `json:"id"`
 	Email string `json:"email"`
@@ -288,11 +322,83 @@ type AutomationRunStepsItem struct {
 	CreatedAt  *string          `json:"created_at,omitzero"`
 }
 
+// AutomationSegmentConfig: type add_to_segment or remove_from_segment.
+type AutomationSegmentConfig struct {
+	SegmentID string `json:"segment_id"`
+}
+
+// AutomationSendEmailConfig: type send_email. The body (markdown or html, and text when sent) must contain {{unsubscribe_url}}.
+type AutomationSendEmailConfig struct {
+	Subject     string  `json:"subject"`
+	PreviewText *string `json:"preview_text,omitzero"`
+	Markdown    *string `json:"markdown,omitzero"`
+	HTML        *string `json:"html,omitzero"`
+	Text        *string `json:"text,omitzero"`
+	// From: Overrides settings.from: an address or Name <address> on a verified domain
+	From    *string `json:"from,omitzero"`
+	ReplyTo *string `json:"reply_to,omitzero"`
+	// TopicID: Overrides settings.topic_id
+	TopicID *string `json:"topic_id,omitzero"`
+	// MaxLateHours: Skip the email when the run reaches it later than this
+	MaxLateHours *int64 `json:"max_late_hours,omitzero"`
+}
+
 type AutomationStep struct {
-	Key  string `json:"key"`
+	Key string `json:"key"`
+	// Type: wait_for_event (Resend) is accepted and stored as wait_for.
 	Type string `json:"type"`
-	// Config: Depends on type; see the automations guide.
-	Config map[string]any `json:"config"`
+	// Config: Depends on type: the trigger, send_email, delay, wait_until, wait_for, condition and segment configs below. See /docs/automations.
+	Config AutomationStepConfig `json:"config"`
+}
+
+// AutomationStepConfig: Depends on type: the trigger, send_email, delay, wait_until, wait_for, condition and segment configs below. See /docs/automations.
+type AutomationStepConfig struct {
+	Type *string `json:"type,omitzero"`
+	// FormID: form_confirmed: the signup form
+	FormID *string `json:"form_id,omitzero"`
+	// SegmentID: segment_added: the segment
+	SegmentID *string `json:"segment_id,omitzero"`
+	// TopicID: topic_subscribed: the topic
+	TopicID *string `json:"topic_id,omitzero"`
+	// EventName: event: the event name (a-z, 0-9 and _ . : -, at most 64); a draft may leave it empty
+	EventName *string `json:"event_name,omitzero"`
+	// Property: date_property: the contact property holding the date (YYYY-MM-DD, or MM-DD for yearly)
+	Property *string `json:"property,omitzero"`
+	// Recurrence: date_property
+	Recurrence *string `json:"recurrence,omitzero"`
+	// OffsetDays: date_property: days after the date; negative is before
+	OffsetDays *int64 `json:"offset_days,omitzero"`
+	// Time: date_property: local time HH:MM in the contact's time zone, else the team's
+	Time *string `json:"time,omitzero"`
+	// Filter: type condition (and a trigger's filter). Leaves by condition_met and condition_not_met connections.
+	Filter      *AutomationCondition `json:"filter,omitzero"`
+	Subject     *string              `json:"subject,omitzero"`
+	PreviewText *string              `json:"preview_text,omitzero"`
+	Markdown    *string              `json:"markdown,omitzero"`
+	HTML        *string              `json:"html,omitzero"`
+	Text        *string              `json:"text,omitzero"`
+	// From: Overrides settings.from: an address or Name <address> on a verified domain
+	From    *string `json:"from,omitzero"`
+	ReplyTo *string `json:"reply_to,omitzero"`
+	// MaxLateHours: Skip the email when the run reaches it later than this
+	MaxLateHours *int64 `json:"max_late_hours,omitzero"`
+	// Duration: Such as 30 minutes, 2 hours or 3 days
+	Duration *string  `json:"duration,omitzero"`
+	Days     []string `json:"days,omitzero"`
+	Timezone *string  `json:"timezone,omitzero"`
+	// StepKey: email_opened, email_clicked: an email step that always runs before this one
+	StepKey *string `json:"step_key,omitzero"`
+	// URL: email_clicked: only this link
+	URL *string `json:"url,omitzero"`
+	// Timeout: 1 minute to 30 days
+	Timeout *string `json:"timeout,omitzero"`
+	// Field: rule: contact.<property>, or event.<property> on an event trigger
+	Field    *string `json:"field,omitzero"`
+	Operator *string `json:"operator,omitzero"`
+	// Value: rule: a string, number or boolean
+	Value Nullable[any] `json:"value,omitzero"`
+	// Rules: and, or: conditions, not nested
+	Rules []map[string]any `json:"rules,omitzero"`
 }
 
 type AutomationSummary struct {
@@ -305,7 +411,7 @@ type AutomationSummary struct {
 	PausedDetail          Nullable[string] `json:"paused_detail,omitzero"`
 	PausedAt              Nullable[string] `json:"paused_at,omitzero"`
 	HasUnpublishedChanges bool             `json:"has_unpublished_changes"`
-	// Trigger: The published trigger
+	// Trigger: The published trigger, or the draft's before the first publish
 	Trigger          *AutomationSummaryTrigger `json:"trigger"`
 	ActivatedAt      Nullable[string]          `json:"activated_at,omitzero"`
 	ArchivedAt       Nullable[string]          `json:"archived_at,omitzero"`
@@ -322,16 +428,61 @@ type AutomationSummaryStats struct {
 	Goal30d      int64 `json:"goal_30d"`
 }
 
-// AutomationSummaryTrigger: The published trigger
+// AutomationSummaryTrigger: The published trigger, or the draft's before the first publish
 type AutomationSummaryTrigger struct {
 	Type *string          `json:"type,omitzero"`
 	Ref  Nullable[string] `json:"ref,omitzero"`
 }
 
-// AutomationTrigger: The published trigger
+// AutomationTrigger: The published trigger, or the draft's before the first publish
 type AutomationTrigger struct {
 	Type *string          `json:"type,omitzero"`
 	Ref  Nullable[string] `json:"ref,omitzero"`
+}
+
+// AutomationTriggerConfig: type trigger. One of the trigger types and what it points at; Resend's { event_name } alone means an event trigger.
+type AutomationTriggerConfig struct {
+	Type *string `json:"type,omitzero"`
+	// FormID: form_confirmed: the signup form
+	FormID *string `json:"form_id,omitzero"`
+	// SegmentID: segment_added: the segment
+	SegmentID *string `json:"segment_id,omitzero"`
+	// TopicID: topic_subscribed: the topic
+	TopicID *string `json:"topic_id,omitzero"`
+	// EventName: event: the event name (a-z, 0-9 and _ . : -, at most 64); a draft may leave it empty
+	EventName *string `json:"event_name,omitzero"`
+	// Property: date_property: the contact property holding the date (YYYY-MM-DD, or MM-DD for yearly)
+	Property *string `json:"property,omitzero"`
+	// Recurrence: date_property
+	Recurrence *string `json:"recurrence,omitzero"`
+	// OffsetDays: date_property: days after the date; negative is before
+	OffsetDays *int64 `json:"offset_days,omitzero"`
+	// Time: date_property: local time HH:MM in the contact's time zone, else the team's
+	Time *string `json:"time,omitzero"`
+	// Filter: type condition (and a trigger's filter). Leaves by condition_met and condition_not_met connections.
+	Filter *AutomationCondition `json:"filter,omitzero"`
+}
+
+// AutomationWaitForConfig: type wait_for (or Resend's wait_for_event): wait until the contact does this, or the timeout. Leaves by event_received or timeout connections.
+type AutomationWaitForConfig struct {
+	// Type: Defaults to event for wait_for_event
+	Type *string `json:"type,omitzero"`
+	// EventName: event: the event name
+	EventName *string `json:"event_name,omitzero"`
+	// StepKey: email_opened, email_clicked: an email step that always runs before this one
+	StepKey *string `json:"step_key,omitzero"`
+	// URL: email_clicked: only this link
+	URL *string `json:"url,omitzero"`
+	// Timeout: 1 minute to 30 days
+	Timeout string `json:"timeout"`
+}
+
+// AutomationWaitUntilConfig: type wait_until: the next such local time.
+type AutomationWaitUntilConfig struct {
+	// Time: HH:MM
+	Time     string   `json:"time"`
+	Days     []string `json:"days,omitzero"`
+	Timezone *string  `json:"timezone,omitzero"`
 }
 
 type BatchSendResponse struct {
@@ -763,9 +914,43 @@ type Contact struct {
 }
 
 type ContactBatchCreated struct {
-	Object  string           `json:"object"`
-	HasMore bool             `json:"has_more"`
-	Data    []ContactSummary `json:"data"`
+	Object  string `json:"object"`
+	HasMore bool   `json:"has_more"`
+	// Data: One entry per contact written or skipped, in request order. A repeated email appears once per row.
+	Data []ContactBatchItem `json:"data"`
+	// Errors: The contacts left out with skip_invalid, by their index in the request. Empty otherwise.
+	Errors []ContactBatchCreatedErrorsItem `json:"errors"`
+}
+
+type ContactBatchCreatedErrorsItem struct {
+	Index int64   `json:"index"`
+	Email *string `json:"email"`
+	Error string  `json:"error"`
+}
+
+type ContactBatchItem struct {
+	ID           string           `json:"id"`
+	Email        string           `json:"email"`
+	FirstName    Nullable[string] `json:"first_name,omitzero"`
+	LastName     Nullable[string] `json:"last_name,omitzero"`
+	CreatedAt    string           `json:"created_at"`
+	Unsubscribed bool             `json:"unsubscribed"`
+	// Disposable: The address is on a known throwaway-mailbox domain (set when the contact is created).
+	Disposable bool `json:"disposable"`
+	// Suppressed: The address is on the suppression list
+	Suppressed bool `json:"suppressed"`
+	// Segments: The manual segments the contact is in. Lists and GET /v1/contacts/{id} return it.
+	Segments []ContactBatchItemSegmentsItem `json:"segments,omitzero"`
+	// Created: true when this request added the contact, false when it already existed
+	Created bool `json:"created"`
+	// Skipped: true when on_conflict skip left an existing contact unchanged
+	Skipped bool `json:"skipped"`
+}
+
+type ContactBatchItemSegmentsItem struct {
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Color *string `json:"color"`
 }
 
 type ContactCreated struct {
@@ -907,6 +1092,12 @@ type ContactTopic struct {
 	UpdatedAt *string `json:"updated_at"`
 }
 
+type ContactTopicChoice struct {
+	// ID: The topic ID
+	ID           string `json:"id"`
+	Subscription string `json:"subscription"`
+}
+
 type ContactTopicList struct {
 	Object  string         `json:"object"`
 	HasMore bool           `json:"has_more"`
@@ -1020,8 +1211,16 @@ type CreateContactBatchRequest struct {
 	Contacts []CreateContactRequest `json:"contacts"`
 	// SegmentIDs: Manual segments to add every contact to, for contacts that do not name their own
 	SegmentIDs []string `json:"segment_ids,omitzero"`
-	// TriggerAutomations: Start the automations that listen to new contacts and segment joins, for the contacts this request adds. Off by default, so an import starts none.
+	// Topics: Topic choices for every contact that does not name its own
+	Topics []ContactTopicChoice `json:"topics,omitzero"`
+	// TriggerAutomations: Start the automations that listen to new contacts, segment joins and topic opt-ins, for the contacts this request adds. Off by default, so an import s
 	TriggerAutomations *bool `json:"trigger_automations,omitzero"`
+	// OnConflict: What to do with an email the team already has: upsert updates it (fields, segments and topics), skip leaves it as it is and adds only new contacts. Sa
+	OnConflict *string `json:"on_conflict,omitzero"`
+	// Existing: Another name for on_conflict: update is upsert. on_conflict wins when both are sent.
+	Existing *string `json:"existing,omitzero"`
+	// SkipInvalid: Import the valid contacts and return the invalid ones in errors, instead of refusing the whole batch with 400. With no valid contact left the answer i
+	SkipInvalid *bool `json:"skip_invalid,omitzero"`
 }
 
 type CreateContactParams struct {
@@ -1032,13 +1231,21 @@ type CreateContactParams struct {
 	FirstName_ *string `json:"first_name,omitzero"`
 	LastName_  *string `json:"last_name,omitzero"`
 	// Unsubscribed: Global broadcast subscription status
-	Unsubscribed *bool          `json:"unsubscribed,omitzero"`
-	Properties   map[string]any `json:"properties,omitzero"`
+	Unsubscribed *bool `json:"unsubscribed,omitzero"`
+	// TriggerAutomations: Single create only: false adds the contact without starting the automations that listen to new contacts or its segments. A batch uses its own trigger_
+	TriggerAutomations *bool          `json:"trigger_automations,omitzero"`
+	Properties         map[string]any `json:"properties,omitzero"`
 	// SegmentIDs: Manual segment IDs to assign this contact to
-	SegmentIDs []string               `json:"segment_ids,omitzero"`
-	Contacts   []CreateContactRequest `json:"contacts,omitzero"`
-	// TriggerAutomations: Start the automations that listen to new contacts and segment joins, for the contacts this request adds. Off by default, so an import starts none.
-	TriggerAutomations *bool `json:"trigger_automations,omitzero"`
+	SegmentIDs []string `json:"segment_ids,omitzero"`
+	// Topics: Topic choices for the contact, as in Resend. In a batch, a contact's own topics replace the batch's topics. For a contact that already exists, an opt_
+	Topics   []ContactTopicChoice   `json:"topics,omitzero"`
+	Contacts []CreateContactRequest `json:"contacts,omitzero"`
+	// OnConflict: What to do with an email the team already has: upsert updates it (fields, segments and topics), skip leaves it as it is and adds only new contacts. Sa
+	OnConflict *string `json:"on_conflict,omitzero"`
+	// Existing: Another name for on_conflict: update is upsert. on_conflict wins when both are sent.
+	Existing *string `json:"existing,omitzero"`
+	// SkipInvalid: Import the valid contacts and return the invalid ones in errors, instead of refusing the whole batch with 400. With no valid contact left the answer i
+	SkipInvalid *bool `json:"skip_invalid,omitzero"`
 }
 
 type CreateContactPropertyParams struct {
@@ -1060,17 +1267,30 @@ type CreateContactRequest struct {
 	FirstName_ *string `json:"first_name,omitzero"`
 	LastName_  *string `json:"last_name,omitzero"`
 	// Unsubscribed: Global broadcast subscription status
-	Unsubscribed *bool          `json:"unsubscribed,omitzero"`
-	Properties   map[string]any `json:"properties,omitzero"`
+	Unsubscribed *bool `json:"unsubscribed,omitzero"`
+	// TriggerAutomations: Single create only: false adds the contact without starting the automations that listen to new contacts or its segments. A batch uses its own trigger_
+	TriggerAutomations *bool          `json:"trigger_automations,omitzero"`
+	Properties         map[string]any `json:"properties,omitzero"`
 	// SegmentIDs: Manual segment IDs to assign this contact to
 	SegmentIDs []string `json:"segment_ids,omitzero"`
+	// Topics: Topic choices for the contact, as in Resend. In a batch, a contact's own topics replace the batch's topics. For a contact that already exists, an opt_
+	Topics []ContactTopicChoice `json:"topics,omitzero"`
 }
 
 type CreateContactResponse struct {
-	Object  string           `json:"object"`
-	ID      *string          `json:"id,omitzero"`
-	HasMore *bool            `json:"has_more,omitzero"`
-	Data    []ContactSummary `json:"data,omitzero"`
+	Object  string  `json:"object"`
+	ID      *string `json:"id,omitzero"`
+	HasMore *bool   `json:"has_more,omitzero"`
+	// Data: One entry per contact written or skipped, in request order. A repeated email appears once per row.
+	Data []ContactBatchItem `json:"data,omitzero"`
+	// Errors: The contacts left out with skip_invalid, by their index in the request. Empty otherwise.
+	Errors []CreateContactResponseErrorsItem `json:"errors,omitzero"`
+}
+
+type CreateContactResponseErrorsItem struct {
+	Index int64   `json:"index"`
+	Email *string `json:"email"`
+	Error string  `json:"error"`
 }
 
 type CreateEventResponse struct {
@@ -1607,10 +1827,12 @@ type GetBroadcastAudienceQuery struct {
 type GetCapabilitiesResponse struct {
 	APIKeyID string `json:"api_key_id"`
 	// UserID: The user who created the key. Matches user_id on GET /v1/team/members.
-	UserID            string                         `json:"user_id"`
-	Scopes            []string                       `json:"scopes"`
-	TeamID            *string                        `json:"team_id"`
-	TeamSendingStatus *string                        `json:"team_sending_status"`
+	UserID            string   `json:"user_id"`
+	Scopes            []string `json:"scopes"`
+	TeamID            *string  `json:"team_id"`
+	TeamSendingStatus *string  `json:"team_sending_status"`
+	// TeamSendingPaused: True while the team's sending is paused for a review: new sends answer 403 and queued mail waits until it resumes.
+	TeamSendingPaused *bool                          `json:"team_sending_paused,omitzero"`
 	Account           GetCapabilitiesResponseAccount `json:"account"`
 	// SendChecks: Which send-time safety checks apply to this account.
 	SendChecks GetCapabilitiesResponseSendChecks `json:"send_checks"`
@@ -2735,6 +2957,17 @@ type SegmentSummary struct {
 	ContactCount *int64           `json:"contact_count,omitzero"`
 	CreatedAt    *string          `json:"created_at,omitzero"`
 	UpdatedAt    *string          `json:"updated_at,omitzero"`
+}
+
+type SendAutomationStepTestParams struct {
+	// To: A team member's address
+	To string `json:"to"`
+}
+
+type SendAutomationStepTestResponse struct {
+	Object string `json:"object"`
+	ID     string `json:"id"`
+	Status string `json:"status"`
 }
 
 type SendBroadcastParams struct {

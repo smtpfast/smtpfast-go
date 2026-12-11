@@ -2002,6 +2002,16 @@ func (s *AutomationsService) Archive(ctx context.Context, id string, opts ...Req
 	return out, nil
 }
 
+// SendStepTest: Send a test of an automation email step (POST /v1/automations/{id}/steps/{key}/test).
+func (s *AutomationsService) SendStepTest(ctx context.Context, id string, key string, params *SendAutomationStepTestParams, opts ...RequestOption) (*SendAutomationStepTestResponse, error) {
+	out := new(SendAutomationStepTestResponse)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/steps/{key}/test", map[string]string{"id": id, "key": key}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GetMetrics: Get automation metrics (GET /v1/automations/{id}/metrics).
 func (s *AutomationsService) GetMetrics(ctx context.Context, id string, query *GetAutomationMetricsQuery, opts ...RequestOption) (*AutomationMetrics, error) {
 	q := url.Values{}
