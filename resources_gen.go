@@ -14,9 +14,11 @@ var _ iter.Seq2[int, error]
 // Service groups the top-level operations.
 type Service struct {
 	core              *core
+	Feedback          *FeedbackService
 	Logs              *LogsService
 	Emails            *EmailsService
 	Inboxes           *InboxesService
+	Agents            *AgentsService
 	ContactProperties *ContactPropertiesService
 	Contacts          *ContactsService
 	Segments          *SegmentsService
@@ -36,14 +38,18 @@ type Service struct {
 	Forms             *FormsService
 	LinkDomains       *LinkDomainsService
 	Analytics         *AnalyticsService
+	Deliverability    *DeliverabilityService
+	Reports           *ReportsService
 }
 
 func newService(c *core) *Service {
 	return &Service{
 		core:              c,
+		Feedback:          newFeedbackService(c),
 		Logs:              newLogsService(c),
 		Emails:            newEmailsService(c),
 		Inboxes:           newInboxesService(c),
+		Agents:            newAgentsService(c),
 		ContactProperties: newContactPropertiesService(c),
 		Contacts:          newContactsService(c),
 		Segments:          newSegmentsService(c),
@@ -63,7 +69,30 @@ func newService(c *core) *Service {
 		Forms:             newFormsService(c),
 		LinkDomains:       newLinkDomainsService(c),
 		Analytics:         newAnalyticsService(c),
+		Deliverability:    newDeliverabilityService(c),
+		Reports:           newReportsService(c),
 	}
+}
+
+// FeedbackService groups the feedback operations.
+type FeedbackService struct {
+	core *core
+}
+
+func newFeedbackService(c *core) *FeedbackService {
+	return &FeedbackService{
+		core: c,
+	}
+}
+
+// Submit: Submit product feedback (POST /v1/feedback).
+func (s *FeedbackService) Submit(ctx context.Context, params *SubmitFeedbackParams, opts ...RequestOption) (*SubmitFeedbackResponse, error) {
+	out := new(SubmitFeedbackResponse)
+	err := s.core.do(ctx, "POST", "/v1/feedback", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // LogsService groups the logs operations.
@@ -1070,6 +1099,112 @@ func (s *InboxesDraftsAttachmentsService) Get(ctx context.Context, inboxID strin
 	return out, nil
 }
 
+// AgentsService groups the agents operations.
+type AgentsService struct {
+	core *core
+}
+
+func newAgentsService(c *core) *AgentsService {
+	return &AgentsService{
+		core: c,
+	}
+}
+
+// List: List agents (GET /v1/agents).
+func (s *AgentsService) List(ctx context.Context, query *ListAgentsQuery, opts ...RequestOption) (*ListAgentsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+		if query.Before != nil {
+			setQuery(q, "before", *query.Before)
+		}
+	}
+	out := new(ListAgentsResponse)
+	err := s.core.do(ctx, "GET", "/v1/agents", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *AgentsService) ListAll(ctx context.Context, query *ListAgentsQuery, opts ...RequestOption) iter.Seq2[Agent, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+		if query.Before != nil {
+			setQuery(q, "before", *query.Before)
+		}
+	}
+	return paginate[Agent](ctx, s.core, "/v1/agents", map[string]string{}, q, opts)
+}
+
+// Create: Create agent (POST /v1/agents).
+func (s *AgentsService) Create(ctx context.Context, params *CreateAgentParams, opts ...RequestOption) (*AgentCreated, error) {
+	out := new(AgentCreated)
+	err := s.core.do(ctx, "POST", "/v1/agents", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get agent (GET /v1/agents/{id}).
+func (s *AgentsService) Get(ctx context.Context, id string, opts ...RequestOption) (*Agent, error) {
+	out := new(Agent)
+	err := s.core.do(ctx, "GET", "/v1/agents/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Update: Update agent (PATCH /v1/agents/{id}).
+func (s *AgentsService) Update(ctx context.Context, id string, params *UpdateAgentParams, opts ...RequestOption) (*Agent, error) {
+	out := new(Agent)
+	err := s.core.do(ctx, "PATCH", "/v1/agents/{id}", map[string]string{"id": id}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Delete: Delete agent (DELETE /v1/agents/{id}).
+func (s *AgentsService) Delete(ctx context.Context, id string, query *DeleteAgentQuery, opts ...RequestOption) (*DeleteAgentResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.DeleteInbox != nil {
+			setQuery(q, "delete_inbox", *query.DeleteInbox)
+		}
+	}
+	out := new(DeleteAgentResponse)
+	err := s.core.do(ctx, "DELETE", "/v1/agents/{id}", map[string]string{"id": id}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RotateKey: Rotate agent key (POST /v1/agents/{id}/rotate-key).
+func (s *AgentsService) RotateKey(ctx context.Context, id string, opts ...RequestOption) (*AgentCreated, error) {
+	out := new(AgentCreated)
+	err := s.core.do(ctx, "POST", "/v1/agents/{id}/rotate-key", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ContactPropertiesService groups the contactProperties operations.
 type ContactPropertiesService struct {
 	core *core
@@ -1996,6 +2131,16 @@ func (s *AutomationsService) Resume(ctx context.Context, id string, opts ...Requ
 func (s *AutomationsService) Archive(ctx context.Context, id string, opts ...RequestOption) (*Automation, error) {
 	out := new(Automation)
 	err := s.core.do(ctx, "POST", "/v1/automations/{id}/archive", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SendStepTest: Send a test of an automation email step (POST /v1/automations/{id}/steps/{key}/test).
+func (s *AutomationsService) SendStepTest(ctx context.Context, id string, key string, params *SendAutomationStepTestParams, opts ...RequestOption) (*SendAutomationStepTestResponse, error) {
+	out := new(SendAutomationStepTestResponse)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/steps/{key}/test", map[string]string{"id": id, "key": key}, nil, params, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -3000,14 +3145,16 @@ func (s *WebhooksEventsAttemptsService) List(ctx context.Context, id string, eve
 
 // FormsService groups the forms operations.
 type FormsService struct {
-	core    *core
-	Pending *FormsPendingService
+	core        *core
+	Submissions *FormsSubmissionsService
+	Pending     *FormsPendingService
 }
 
 func newFormsService(c *core) *FormsService {
 	return &FormsService{
-		core:    c,
-		Pending: newFormsPendingService(c),
+		core:        c,
+		Submissions: newFormsSubmissionsService(c),
+		Pending:     newFormsPendingService(c),
 	}
 }
 
@@ -3069,6 +3216,50 @@ func (s *FormsService) Delete(ctx context.Context, id string, opts ...RequestOpt
 		return nil, err
 	}
 	return out, nil
+}
+
+// FormsSubmissionsService groups the forms.submissions operations.
+type FormsSubmissionsService struct {
+	core *core
+}
+
+func newFormsSubmissionsService(c *core) *FormsSubmissionsService {
+	return &FormsSubmissionsService{
+		core: c,
+	}
+}
+
+// List: List form submissions (GET /v1/forms/{id}/submissions).
+func (s *FormsSubmissionsService) List(ctx context.Context, id string, query *ListFormSubmissionsQuery, opts ...RequestOption) (*ListFormSubmissionsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	out := new(ListFormSubmissionsResponse)
+	err := s.core.do(ctx, "GET", "/v1/forms/{id}/submissions", map[string]string{"id": id}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *FormsSubmissionsService) ListAll(ctx context.Context, id string, query *ListFormSubmissionsQuery, opts ...RequestOption) iter.Seq2[FormSubmission, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	return paginate[FormSubmission](ctx, s.core, "/v1/forms/{id}/submissions", map[string]string{"id": id}, q, opts)
 }
 
 // FormsPendingService groups the forms.pending operations.
@@ -3239,6 +3430,76 @@ func (s *AnalyticsService) Get(ctx context.Context, query *GetAnalyticsQuery, op
 	}
 	out := new(Analytics)
 	err := s.core.do(ctx, "GET", "/v1/analytics", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeliverabilityService groups the deliverability operations.
+type DeliverabilityService struct {
+	core *core
+}
+
+func newDeliverabilityService(c *core) *DeliverabilityService {
+	return &DeliverabilityService{
+		core: c,
+	}
+}
+
+// Get: Get deliverability insights (GET /v1/deliverability).
+func (s *DeliverabilityService) Get(ctx context.Context, query *GetDeliverabilityQuery, opts ...RequestOption) (*Deliverability, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Days != nil {
+			setQuery(q, "days", *query.Days)
+		}
+	}
+	out := new(Deliverability)
+	err := s.core.do(ctx, "GET", "/v1/deliverability", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ReportsService groups the reports operations.
+type ReportsService struct {
+	core           *core
+	Deliverability *ReportsDeliverabilityService
+}
+
+func newReportsService(c *core) *ReportsService {
+	return &ReportsService{
+		core:           c,
+		Deliverability: newReportsDeliverabilityService(c),
+	}
+}
+
+// ReportsDeliverabilityService groups the reports.deliverability operations.
+type ReportsDeliverabilityService struct {
+	core *core
+}
+
+func newReportsDeliverabilityService(c *core) *ReportsDeliverabilityService {
+	return &ReportsDeliverabilityService{
+		core: c,
+	}
+}
+
+// Get: Get the monthly deliverability report (GET /v1/reports/deliverability).
+func (s *ReportsDeliverabilityService) Get(ctx context.Context, query *GetDeliverabilityReportQuery, opts ...RequestOption) (*DeliverabilityReport, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Month != nil {
+			setQuery(q, "month", *query.Month)
+		}
+		if query.Format != nil {
+			setQuery(q, "format", *query.Format)
+		}
+	}
+	out := new(DeliverabilityReport)
+	err := s.core.do(ctx, "GET", "/v1/reports/deliverability", map[string]string{}, q, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
