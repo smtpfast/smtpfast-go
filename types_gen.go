@@ -56,8 +56,14 @@ type APIKeyCreated struct {
 type AddDomainRequest struct {
 	// Domain: The domain name to register for sending
 	Domain string `json:"domain"`
-	// Region: Where we send from and store mail for this domain. Choose eu-west-2 (London, the default) or eu-central-1 (Frankfurt, if available to your team). You
+	// Region: Where we send from and store mail for this domain. Availability depends on your account. An unavailable region returns HTTP 422 with code region_not_a
 	Region *string `json:"region,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking *bool `json:"open_tracking,omitzero"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking *bool `json:"click_tracking,omitzero"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking *bool `json:"transactional_tracking,omitzero"`
 }
 
 type AddSuppressionsBatchParams struct {
@@ -175,7 +181,7 @@ type AnalyticsUsage struct {
 	Delivered *int64  `json:"delivered,omitzero"`
 	Bounced   *int64  `json:"bounced,omitzero"`
 	Limit     *int64  `json:"limit,omitzero"`
-	// Tier: The team's plan: free, starter, growth or scale. sent and limit are the team's own quota, which every member's sends count against; delivered and boun
+	// Tier: The team's plan: free, starter, growth, scale, scale_500k or scale_1m. sent and limit are the team's own quota, which every member's sends count again
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -560,7 +566,7 @@ type BatchSendResponseEmailsItem struct {
 
 type Billing struct {
 	Object string `json:"object"`
-	// Plan: free, starter, growth or scale
+	// Plan: free, starter, growth, scale, scale_500k or scale_1m
 	Plan string `json:"plan"`
 	// Interval: How the subscription is billed; null without one
 	Interval *string `json:"interval"`
@@ -578,7 +584,7 @@ type Billing struct {
 	PaymentIssue *BillingPaymentIssue `json:"payment_issue"`
 	// Usage: This month's usage against the plan, the same numbers as GET /v1/usage. The month is the calendar month in UTC, not the billing period.
 	Usage BillingUsage `json:"usage"`
-	// NextTier: The plan above this one, with its price and limits; null on the top plan
+	// NextTier: The next available plan for this billing interval, with its price and limits. Null when there is no larger plan.
 	NextTier *BillingNextTier `json:"next_tier"`
 }
 
@@ -595,7 +601,7 @@ type BillingCheckout struct {
 	EffectiveAt *string `json:"effective_at"`
 }
 
-// BillingNextTier: The plan above this one, with its price and limits; null on the top plan
+// BillingNextTier: The next available plan for this billing interval, with its price and limits. Null when there is no larger plan.
 type BillingNextTier struct {
 	Plan string `json:"plan"`
 	Name string `json:"name"`
@@ -1055,7 +1061,7 @@ type ContactList struct {
 	ContactLimit *int64 `json:"contact_limit,omitzero"`
 	// ContactLimitBase: The team's plan contact limit without overrides
 	ContactLimitBase *int64 `json:"contact_limit_base,omitzero"`
-	// Tier: The team's own plan: free, starter, growth or scale.
+	// Tier: The team's own plan: free, starter, growth, scale, scale_500k or scale_1m.
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -1803,7 +1809,7 @@ type DeliverabilityWindow struct {
 	Providers []DeliverabilityProvider `json:"providers"`
 }
 
-// Domain: POST /v1/domains returns id, domain, region, status, dns_records and created_at. GET /v1/domains/{id} adds the verification detail, a live DNS check o
+// Domain: POST /v1/domains returns id, domain, region, status, tracking settings, dns_records and created_at. GET /v1/domains/{id} adds the verification detail,
 type Domain struct {
 	ID     string `json:"id"`
 	Domain string `json:"domain"`
@@ -1830,6 +1836,12 @@ type Domain struct {
 	DMARCStatus    *string                      `json:"dmarc_status,omitzero"`
 	MailFromStatus *string                      `json:"mail_from_status,omitzero"`
 	MailFromDomain Nullable[string]             `json:"mail_from_domain,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking bool `json:"open_tracking"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking bool `json:"click_tracking"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking bool `json:"transactional_tracking"`
 	// FeedbackForwarding: GET /v1/domains/{id} only. True when the email provider also emails raw bounce and complaint copies to the Return-Path address. Off for new domains; c
 	FeedbackForwarding *bool            `json:"feedback_forwarding,omitzero"`
 	VerifiedAt         Nullable[string] `json:"verified_at,omitzero"`
@@ -1889,10 +1901,16 @@ type DomainListItem struct {
 	SPFStatus   string `json:"spf_status"`
 	DMARCStatus string `json:"dmarc_status"`
 	// DKIMMode: How the domain signs with DKIM. easy: three CNAME records that point at the email provider's keys. byo: one TXT record at smtpfast._domainkey.<domain>
-	DKIMMode         *string `json:"dkim_mode,omitzero"`
-	VerifiedAt       *string `json:"verified_at"`
-	CreatedAt        string  `json:"created_at"`
-	ReceivingEnabled bool    `json:"receiving_enabled"`
+	DKIMMode   *string `json:"dkim_mode,omitzero"`
+	VerifiedAt *string `json:"verified_at"`
+	CreatedAt  string  `json:"created_at"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking bool `json:"open_tracking"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking bool `json:"click_tracking"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking bool `json:"transactional_tracking"`
+	ReceivingEnabled      bool `json:"receiving_enabled"`
 	// ReceivingStatus: disabled, pending, active or failed
 	ReceivingStatus string `json:"receiving_status"`
 }
@@ -2159,7 +2177,7 @@ type GetCapabilitiesResponse struct {
 }
 
 type GetCapabilitiesResponseAccount struct {
-	// Tier: The team's plan: free, starter, growth or scale, the same for every member's key; rate_limit.per_second follows it. A team that has no plan says free
+	// Tier: The team's plan: free, starter, growth, scale, scale_500k or scale_1m, the same for every member's key; rate_limit.per_second follows it. A team that
 	Tier *string `json:"tier,omitzero"`
 	// PlanStatus: paid, free, or none for a team that has no plan yet and cannot send until it chooses one or is granted the free plan.
 	PlanStatus *string `json:"plan_status,omitzero"`
@@ -3302,7 +3320,7 @@ type SegmentList struct {
 	Data         []SegmentSummary `json:"data"`
 	Total        int64            `json:"total"`
 	SegmentLimit int64            `json:"segment_limit"`
-	// Tier: The plan: free, starter, growth or scale.
+	// Tier: The plan: free, starter, growth, scale, scale_500k or scale_1m.
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -3374,7 +3392,7 @@ type SendEmailRequest struct {
 	TopicID Nullable[string] `json:"topic_id,omitzero"`
 	// TrackClicks: Not in Resend, which sets tracking per domain. Rewrite this email's links through the click tracker (true) or send them exactly as written (false). Le
 	TrackClicks *bool `json:"track_clicks,omitzero"`
-	// TrackOpens: Not in Resend. Add the open-tracking pixel to this email (true) or not (false). Left out, the account's tracking settings apply. Over SMTP, set the X-
+	// TrackOpens: Not in Resend. Add the open-tracking pixel to this email (true) or not (false). Left out, the sending domain's tracking settings apply. Over SMTP, set
 	TrackOpens *bool `json:"track_opens,omitzero"`
 	// HTML: HTML body of the email. Include `{{unsubscribe_url}}` (or the Resend-compatible `{{{RESEND_UNSUBSCRIBE_URL}}}`) anywhere in the body and SMTPfast subs
 	HTML *string `json:"html,omitzero"`
@@ -3904,7 +3922,13 @@ type UpdateContactTopicsResponse struct {
 }
 
 type UpdateDomainReceivingParams struct {
-	ReceivingEnabled *bool `json:"receiving_enabled,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking *bool `json:"open_tracking,omitzero"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking *bool `json:"click_tracking,omitzero"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking *bool `json:"transactional_tracking,omitzero"`
+	ReceivingEnabled      *bool `json:"receiving_enabled,omitzero"`
 	// FeedbackForwarding: Email bounce and complaint copies to the Return-Path address. Off for new domains.
 	FeedbackForwarding *bool `json:"feedback_forwarding,omitzero"`
 }
@@ -3912,6 +3936,12 @@ type UpdateDomainReceivingParams struct {
 type UpdateDomainReceivingResponse struct {
 	ID        *string          `json:"id,omitzero"`
 	Receiving *DomainReceiving `json:"receiving,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking *bool `json:"open_tracking,omitzero"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking *bool `json:"click_tracking,omitzero"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking *bool `json:"transactional_tracking,omitzero"`
 	// FeedbackForwarding: Present when feedback_forwarding was sent
 	FeedbackForwarding *bool `json:"feedback_forwarding,omitzero"`
 }
