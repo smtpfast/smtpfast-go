@@ -24,6 +24,7 @@ type Service struct {
 	Segments          *SegmentsService
 	Account           *AccountService
 	Team              *TeamService
+	SecurityChecks    *SecurityChecksService
 	Billing           *BillingService
 	Topics            *TopicsService
 	Events            *EventsService
@@ -31,6 +32,7 @@ type Service struct {
 	Suppressions      *SuppressionsService
 	Broadcasts        *BroadcastsService
 	Templates         *TemplatesService
+	TemplateFolders   *TemplateFoldersService
 	Domains           *DomainsService
 	APIKeys           *APIKeysService
 	Cli               *CliService
@@ -40,6 +42,7 @@ type Service struct {
 	Analytics         *AnalyticsService
 	Deliverability    *DeliverabilityService
 	Reports           *ReportsService
+	DMARC             *DMARCService
 }
 
 func newService(c *core) *Service {
@@ -55,6 +58,7 @@ func newService(c *core) *Service {
 		Segments:          newSegmentsService(c),
 		Account:           newAccountService(c),
 		Team:              newTeamService(c),
+		SecurityChecks:    newSecurityChecksService(c),
 		Billing:           newBillingService(c),
 		Topics:            newTopicsService(c),
 		Events:            newEventsService(c),
@@ -62,6 +66,7 @@ func newService(c *core) *Service {
 		Suppressions:      newSuppressionsService(c),
 		Broadcasts:        newBroadcastsService(c),
 		Templates:         newTemplatesService(c),
+		TemplateFolders:   newTemplateFoldersService(c),
 		Domains:           newDomainsService(c),
 		APIKeys:           newAPIKeysService(c),
 		Cli:               newCliService(c),
@@ -71,6 +76,7 @@ func newService(c *core) *Service {
 		Analytics:         newAnalyticsService(c),
 		Deliverability:    newDeliverabilityService(c),
 		Reports:           newReportsService(c),
+		DMARC:             newDMARCService(c),
 	}
 }
 
@@ -97,12 +103,14 @@ func (s *FeedbackService) Submit(ctx context.Context, params *SubmitFeedbackPara
 
 // LogsService groups the logs operations.
 type LogsService struct {
-	core *core
+	core     *core
+	Requests *LogsRequestsService
 }
 
 func newLogsService(c *core) *LogsService {
 	return &LogsService{
-		core: c,
+		core:     c,
+		Requests: newLogsRequestsService(c),
 	}
 }
 
@@ -193,6 +201,102 @@ func (s *LogsService) ListAll(ctx context.Context, query *ListLogsQuery, opts ..
 	return paginate[LogEvent](ctx, s.core, "/v1/logs", map[string]string{}, q, opts)
 }
 
+// LogsRequestsService groups the logs.requests operations.
+type LogsRequestsService struct {
+	core *core
+}
+
+func newLogsRequestsService(c *core) *LogsRequestsService {
+	return &LogsRequestsService{
+		core: c,
+	}
+}
+
+// List: List API requests (GET /v1/logs/requests).
+func (s *LogsRequestsService) List(ctx context.Context, query *ListRequestLogsQuery, opts ...RequestOption) (*ListRequestLogsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+		if query.Before != nil {
+			setQuery(q, "before", *query.Before)
+		}
+		if query.Status != nil {
+			setQuery(q, "status", *query.Status)
+		}
+		if query.Method != nil {
+			setQuery(q, "method", *query.Method)
+		}
+		if query.Endpoint != nil {
+			setQuery(q, "endpoint", *query.Endpoint)
+		}
+		if query.APIKeyID != nil {
+			setQuery(q, "api_key_id", *query.APIKeyID)
+		}
+		if query.From != nil {
+			setQuery(q, "from", *query.From)
+		}
+		if query.To != nil {
+			setQuery(q, "to", *query.To)
+		}
+	}
+	out := new(ListRequestLogsResponse)
+	err := s.core.do(ctx, "GET", "/v1/logs/requests", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *LogsRequestsService) ListAll(ctx context.Context, query *ListRequestLogsQuery, opts ...RequestOption) iter.Seq2[RequestLog, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+		if query.Before != nil {
+			setQuery(q, "before", *query.Before)
+		}
+		if query.Status != nil {
+			setQuery(q, "status", *query.Status)
+		}
+		if query.Method != nil {
+			setQuery(q, "method", *query.Method)
+		}
+		if query.Endpoint != nil {
+			setQuery(q, "endpoint", *query.Endpoint)
+		}
+		if query.APIKeyID != nil {
+			setQuery(q, "api_key_id", *query.APIKeyID)
+		}
+		if query.From != nil {
+			setQuery(q, "from", *query.From)
+		}
+		if query.To != nil {
+			setQuery(q, "to", *query.To)
+		}
+	}
+	return paginate[RequestLog](ctx, s.core, "/v1/logs/requests", map[string]string{}, q, opts)
+}
+
+// Get: Get an API request (GET /v1/logs/requests/{id}).
+func (s *LogsRequestsService) Get(ctx context.Context, id string, opts ...RequestOption) (*RequestLogDetail, error) {
+	out := new(RequestLogDetail)
+	err := s.core.do(ctx, "GET", "/v1/logs/requests/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EmailsService groups the emails operations.
 type EmailsService struct {
 	core      *core
@@ -221,6 +325,9 @@ func (s *EmailsService) List(ctx context.Context, query *ListEmailsQuery, opts .
 		}
 		if query.To != nil {
 			setQuery(q, "to", *query.To)
+		}
+		if query.Subject != nil {
+			setQuery(q, "subject", *query.Subject)
 		}
 		if query.After != nil {
 			setQuery(q, "after", *query.After)
@@ -252,6 +359,9 @@ func (s *EmailsService) ListAll(ctx context.Context, query *ListEmailsQuery, opt
 		}
 		if query.To != nil {
 			setQuery(q, "to", *query.To)
+		}
+		if query.Subject != nil {
+			setQuery(q, "subject", *query.Subject)
 		}
 		if query.After != nil {
 			setQuery(q, "after", *query.After)
@@ -402,6 +512,16 @@ func (s *EmailsService) Validate(ctx context.Context, params *ValidateEmailParam
 func (s *EmailsService) ValidateBatch(ctx context.Context, params *ValidateEmailBatchParams, opts ...RequestOption) (*EmailValidationList, error) {
 	out := new(EmailValidationList)
 	err := s.core.do(ctx, "POST", "/v1/emails/validate/batch", map[string]string{}, nil, params, true, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// EstimateValidation: Estimate the cost of a validation batch (POST /v1/emails/validate/estimate).
+func (s *EmailsService) EstimateValidation(ctx context.Context, params *EstimateEmailValidationParams, opts ...RequestOption) (*EmailValidationEstimate, error) {
+	out := new(EmailValidationEstimate)
+	err := s.core.do(ctx, "POST", "/v1/emails/validate/estimate", map[string]string{}, nil, params, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1269,6 +1389,7 @@ func (s *ContactPropertiesService) Delete(ctx context.Context, id string, opts .
 // ContactsService groups the contacts operations.
 type ContactsService struct {
 	core     *core
+	Imports  *ContactsImportsService
 	Segments *ContactsSegmentsService
 	Topics   *ContactsTopicsService
 }
@@ -1276,6 +1397,7 @@ type ContactsService struct {
 func newContactsService(c *core) *ContactsService {
 	return &ContactsService{
 		core:     c,
+		Imports:  newContactsImportsService(c),
 		Segments: newContactsSegmentsService(c),
 		Topics:   newContactsTopicsService(c),
 	}
@@ -1316,9 +1438,9 @@ func (s *ContactsService) List(ctx context.Context, query *ListContactsQuery, op
 }
 
 // Create: Create a contact (POST /v1/contacts).
-func (s *ContactsService) Create(ctx context.Context, params *CreateContactParams, opts ...RequestOption) (*CreateContactResponse, error) {
-	out := new(CreateContactResponse)
-	err := s.core.do(ctx, "POST", "/v1/contacts", map[string]string{}, nil, params, false, out, opts)
+func (s *ContactsService) Create(ctx context.Context, params *CreateContactParams, opts ...RequestOption) (map[string]any, error) {
+	var out map[string]any
+	err := s.core.do(ctx, "POST", "/v1/contacts", map[string]string{}, nil, params, false, &out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1384,6 +1506,56 @@ func (s *ContactsService) Update(ctx context.Context, id string, params *UpdateC
 func (s *ContactsService) Delete(ctx context.Context, id string, opts ...RequestOption) (*ContactDeleted, error) {
 	out := new(ContactDeleted)
 	err := s.core.do(ctx, "DELETE", "/v1/contacts/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ContactsImportsService groups the contacts.imports operations.
+type ContactsImportsService struct {
+	core *core
+}
+
+func newContactsImportsService(c *core) *ContactsImportsService {
+	return &ContactsImportsService{
+		core: c,
+	}
+}
+
+// List: List contact imports (GET /v1/contacts/imports).
+func (s *ContactsImportsService) List(ctx context.Context, query *ListContactImportsQuery, opts ...RequestOption) (*ListContactImportsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.Page != nil {
+			setQuery(q, "page", *query.Page)
+		}
+	}
+	out := new(ListContactImportsResponse)
+	err := s.core.do(ctx, "GET", "/v1/contacts/imports", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get a contact import (GET /v1/contacts/imports/{id}).
+func (s *ContactsImportsService) Get(ctx context.Context, id string, opts ...RequestOption) (*ContactImportJob, error) {
+	out := new(ContactImportJob)
+	err := s.core.do(ctx, "GET", "/v1/contacts/imports/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Cancel: Cancel a contact import (POST /v1/contacts/imports/{id}/cancel).
+func (s *ContactsImportsService) Cancel(ctx context.Context, id string, opts ...RequestOption) (*ContactImportJob, error) {
+	out := new(ContactImportJob)
+	err := s.core.do(ctx, "POST", "/v1/contacts/imports/{id}/cancel", map[string]string{"id": id}, nil, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1519,6 +1691,26 @@ func (s *SegmentsService) Update(ctx context.Context, id string, params *UpdateS
 func (s *SegmentsService) Delete(ctx context.Context, id string, opts ...RequestOption) (*DeletedObject, error) {
 	out := new(DeletedObject)
 	err := s.core.do(ctx, "DELETE", "/v1/segments/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Preview: Preview segment rules (POST /v1/segments/preview).
+func (s *SegmentsService) Preview(ctx context.Context, params *SegmentPreviewRequest, opts ...RequestOption) (*SegmentPreview, error) {
+	out := new(SegmentPreview)
+	err := s.core.do(ctx, "POST", "/v1/segments/preview", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Refresh: Refresh a dynamic segment (POST /v1/segments/{id}/refresh).
+func (s *SegmentsService) Refresh(ctx context.Context, id string, opts ...RequestOption) (*Segment, error) {
+	out := new(Segment)
+	err := s.core.do(ctx, "POST", "/v1/segments/{id}/refresh", map[string]string{"id": id}, nil, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1727,6 +1919,37 @@ func (s *TeamInvitesService) Get(ctx context.Context, id string, opts ...Request
 func (s *TeamInvitesService) Revoke(ctx context.Context, id string, opts ...RequestOption) (map[string]any, error) {
 	var out map[string]any
 	err := s.core.do(ctx, "DELETE", "/v1/team/invites/{id}", map[string]string{"id": id}, nil, nil, false, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SecurityChecksService groups the securityChecks operations.
+type SecurityChecksService struct {
+	core *core
+}
+
+func newSecurityChecksService(c *core) *SecurityChecksService {
+	return &SecurityChecksService{
+		core: c,
+	}
+}
+
+// Get: Get security checks (GET /v1/security-checks).
+func (s *SecurityChecksService) Get(ctx context.Context, opts ...RequestOption) (*SecurityChecks, error) {
+	out := new(SecurityChecks)
+	err := s.core.do(ctx, "GET", "/v1/security-checks", map[string]string{}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Run: Run security checks (POST /v1/security-checks/run).
+func (s *SecurityChecksService) Run(ctx context.Context, opts ...RequestOption) (*SecurityChecks, error) {
+	out := new(SecurityChecks)
+	err := s.core.do(ctx, "POST", "/v1/security-checks/run", map[string]string{}, nil, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -2137,10 +2360,20 @@ func (s *AutomationsService) Archive(ctx context.Context, id string, opts ...Req
 	return out, nil
 }
 
+// Duplicate: Duplicate an automation (POST /v1/automations/{id}/duplicate).
+func (s *AutomationsService) Duplicate(ctx context.Context, id string, params *DuplicateAutomationParams, opts ...RequestOption) (*Automation, error) {
+	out := new(Automation)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/duplicate", map[string]string{"id": id}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SendStepTest: Send a test of an automation email step (POST /v1/automations/{id}/steps/{key}/test).
 func (s *AutomationsService) SendStepTest(ctx context.Context, id string, key string, params *SendAutomationStepTestParams, opts ...RequestOption) (*SendAutomationStepTestResponse, error) {
 	out := new(SendAutomationStepTestResponse)
-	err := s.core.do(ctx, "POST", "/v1/automations/{id}/steps/{key}/test", map[string]string{"id": id, "key": key}, nil, params, false, out, opts)
+	err := s.core.do(ctx, "POST", "/v1/automations/{id}/steps/{key}/test", map[string]string{"id": id, "key": key}, nil, params, true, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -2305,6 +2538,9 @@ func (s *SuppressionsService) List(ctx context.Context, query *ListSuppressionsQ
 		if query.Limit != nil {
 			setQuery(q, "limit", *query.Limit)
 		}
+		if query.Page != nil {
+			setQuery(q, "page", *query.Page)
+		}
 	}
 	out := new(SuppressionList)
 	err := s.core.do(ctx, "GET", "/v1/suppressions", map[string]string{}, q, nil, false, out, opts)
@@ -2369,6 +2605,12 @@ func (s *BroadcastsService) List(ctx context.Context, query *ListBroadcastsQuery
 		}
 		if query.Archived != nil {
 			setQuery(q, "archived", *query.Archived)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.Page != nil {
+			setQuery(q, "page", *query.Page)
 		}
 	}
 	out := new(BroadcastList)
@@ -2449,9 +2691,9 @@ func (s *BroadcastsService) ListClickedLinks(ctx context.Context, id string, opt
 }
 
 // Duplicate: Duplicate broadcast (POST /v1/broadcasts/{id}/duplicate).
-func (s *BroadcastsService) Duplicate(ctx context.Context, id string, opts ...RequestOption) (*DuplicateBroadcastResponse, error) {
+func (s *BroadcastsService) Duplicate(ctx context.Context, id string, params *DuplicateBroadcastParams, opts ...RequestOption) (*DuplicateBroadcastResponse, error) {
 	out := new(DuplicateBroadcastResponse)
-	err := s.core.do(ctx, "POST", "/v1/broadcasts/{id}/duplicate", map[string]string{"id": id}, nil, nil, false, out, opts)
+	err := s.core.do(ctx, "POST", "/v1/broadcasts/{id}/duplicate", map[string]string{"id": id}, nil, params, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -2577,6 +2819,9 @@ func (s *TemplatesService) List(ctx context.Context, query *ListTemplatesQuery, 
 		if query.Q != nil {
 			setQuery(q, "q", *query.Q)
 		}
+		if query.FolderID != nil {
+			setQuery(q, "folder_id", *query.FolderID)
+		}
 	}
 	out := new(TemplateList)
 	err := s.core.do(ctx, "GET", "/v1/templates", map[string]string{}, q, nil, false, out, opts)
@@ -2601,6 +2846,9 @@ func (s *TemplatesService) ListAll(ctx context.Context, query *ListTemplatesQuer
 		}
 		if query.Q != nil {
 			setQuery(q, "q", *query.Q)
+		}
+		if query.FolderID != nil {
+			setQuery(q, "folder_id", *query.FolderID)
 		}
 	}
 	return paginate[TemplateSummary](ctx, s.core, "/v1/templates", map[string]string{}, q, opts)
@@ -2666,14 +2914,77 @@ func (s *TemplatesService) Duplicate(ctx context.Context, id string, opts ...Req
 	return out, nil
 }
 
+// TemplateFoldersService groups the templateFolders operations.
+type TemplateFoldersService struct {
+	core *core
+}
+
+func newTemplateFoldersService(c *core) *TemplateFoldersService {
+	return &TemplateFoldersService{
+		core: c,
+	}
+}
+
+// List: List template folders (GET /v1/template-folders).
+func (s *TemplateFoldersService) List(ctx context.Context, opts ...RequestOption) (*TemplateFolderList, error) {
+	out := new(TemplateFolderList)
+	err := s.core.do(ctx, "GET", "/v1/template-folders", map[string]string{}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Create: Create a template folder (POST /v1/template-folders).
+func (s *TemplateFoldersService) Create(ctx context.Context, params *TemplateFolderRequest, opts ...RequestOption) (*TemplateFolder, error) {
+	out := new(TemplateFolder)
+	err := s.core.do(ctx, "POST", "/v1/template-folders", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get a template folder (GET /v1/template-folders/{id}).
+func (s *TemplateFoldersService) Get(ctx context.Context, id string, opts ...RequestOption) (*TemplateFolder, error) {
+	out := new(TemplateFolder)
+	err := s.core.do(ctx, "GET", "/v1/template-folders/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Update: Rename a template folder (PATCH /v1/template-folders/{id}).
+func (s *TemplateFoldersService) Update(ctx context.Context, id string, params *TemplateFolderRequest, opts ...RequestOption) (*TemplateFolder, error) {
+	out := new(TemplateFolder)
+	err := s.core.do(ctx, "PATCH", "/v1/template-folders/{id}", map[string]string{"id": id}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Delete: Remove a template folder (DELETE /v1/template-folders/{id}).
+func (s *TemplateFoldersService) Delete(ctx context.Context, id string, opts ...RequestOption) (*TemplateFolderDeleted, error) {
+	out := new(TemplateFolderDeleted)
+	err := s.core.do(ctx, "DELETE", "/v1/template-folders/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DomainsService groups the domains operations.
 type DomainsService struct {
-	core *core
+	core            *core
+	ForwardingRules *DomainsForwardingRulesService
 }
 
 func newDomainsService(c *core) *DomainsService {
 	return &DomainsService{
-		core: c,
+		core:            c,
+		ForwardingRules: newDomainsForwardingRulesService(c),
 	}
 }
 
@@ -2777,6 +3088,90 @@ func (s *DomainsService) ConnectCloudflare(ctx context.Context, id string, opts 
 func (s *DomainsService) ConnectCloudflareInbound(ctx context.Context, id string, opts ...RequestOption) (map[string]any, error) {
 	var out map[string]any
 	err := s.core.do(ctx, "POST", "/v1/domains/{id}/domain-connect/cloudflare-inbound", map[string]string{"id": id}, nil, nil, false, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DomainsForwardingRulesService groups the domains.forwardingRules operations.
+type DomainsForwardingRulesService struct {
+	core               *core
+	ResendConfirmation *DomainsForwardingRulesResendConfirmationService
+}
+
+func newDomainsForwardingRulesService(c *core) *DomainsForwardingRulesService {
+	return &DomainsForwardingRulesService{
+		core:               c,
+		ResendConfirmation: newDomainsForwardingRulesResendConfirmationService(c),
+	}
+}
+
+// List: List forwarding rules (GET /v1/domains/{id}/forwarding-rules).
+func (s *DomainsForwardingRulesService) List(ctx context.Context, id string, opts ...RequestOption) (*ListForwardingRulesResponse, error) {
+	out := new(ListForwardingRulesResponse)
+	err := s.core.do(ctx, "GET", "/v1/domains/{id}/forwarding-rules", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Create: Create a forwarding rule (POST /v1/domains/{id}/forwarding-rules).
+func (s *DomainsForwardingRulesService) Create(ctx context.Context, id string, params *CreateForwardingRuleParams, opts ...RequestOption) (*ForwardingRule, error) {
+	out := new(ForwardingRule)
+	err := s.core.do(ctx, "POST", "/v1/domains/{id}/forwarding-rules", map[string]string{"id": id}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get a forwarding rule (GET /v1/domains/{id}/forwarding-rules/{rule_id}).
+func (s *DomainsForwardingRulesService) Get(ctx context.Context, id string, ruleID string, opts ...RequestOption) (*ForwardingRule, error) {
+	out := new(ForwardingRule)
+	err := s.core.do(ctx, "GET", "/v1/domains/{id}/forwarding-rules/{rule_id}", map[string]string{"id": id, "rule_id": ruleID}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Update: Update a forwarding rule (PATCH /v1/domains/{id}/forwarding-rules/{rule_id}).
+func (s *DomainsForwardingRulesService) Update(ctx context.Context, id string, ruleID string, params *UpdateForwardingRuleParams, opts ...RequestOption) (*ForwardingRule, error) {
+	out := new(ForwardingRule)
+	err := s.core.do(ctx, "PATCH", "/v1/domains/{id}/forwarding-rules/{rule_id}", map[string]string{"id": id, "rule_id": ruleID}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Delete: Delete a forwarding rule (DELETE /v1/domains/{id}/forwarding-rules/{rule_id}).
+func (s *DomainsForwardingRulesService) Delete(ctx context.Context, id string, ruleID string, opts ...RequestOption) (*DeleteForwardingRuleResponse, error) {
+	out := new(DeleteForwardingRuleResponse)
+	err := s.core.do(ctx, "DELETE", "/v1/domains/{id}/forwarding-rules/{rule_id}", map[string]string{"id": id, "rule_id": ruleID}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DomainsForwardingRulesResendConfirmationService groups the domains.forwardingRules.resendConfirmation operations.
+type DomainsForwardingRulesResendConfirmationService struct {
+	core *core
+}
+
+func newDomainsForwardingRulesResendConfirmationService(c *core) *DomainsForwardingRulesResendConfirmationService {
+	return &DomainsForwardingRulesResendConfirmationService{
+		core: c,
+	}
+}
+
+// Resend: Resend forwarding confirmation links (POST /v1/domains/{id}/forwarding-rules/{rule_id}/resend-confirmation).
+func (s *DomainsForwardingRulesResendConfirmationService) Resend(ctx context.Context, id string, ruleID string, opts ...RequestOption) (*ResendForwardingConfirmationResponse, error) {
+	out := new(ResendForwardingConfirmationResponse)
+	err := s.core.do(ctx, "POST", "/v1/domains/{id}/forwarding-rules/{rule_id}/resend-confirmation", map[string]string{"id": id, "rule_id": ruleID}, nil, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -3134,13 +3529,36 @@ func newWebhooksEventsAttemptsService(c *core) *WebhooksEventsAttemptsService {
 }
 
 // List: List the attempts of a webhook event (GET /v1/webhooks/{id}/events/{event_id}/attempts).
-func (s *WebhooksEventsAttemptsService) List(ctx context.Context, id string, eventID string, opts ...RequestOption) (*ListWebhookEventAttemptsResponse, error) {
+func (s *WebhooksEventsAttemptsService) List(ctx context.Context, id string, eventID string, query *ListWebhookEventAttemptsQuery, opts ...RequestOption) (*ListWebhookEventAttemptsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
 	out := new(ListWebhookEventAttemptsResponse)
-	err := s.core.do(ctx, "GET", "/v1/webhooks/{id}/events/{event_id}/attempts", map[string]string{"id": id, "event_id": eventID}, nil, nil, false, out, opts)
+	err := s.core.do(ctx, "GET", "/v1/webhooks/{id}/events/{event_id}/attempts", map[string]string{"id": id, "event_id": eventID}, q, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *WebhooksEventsAttemptsService) ListAll(ctx context.Context, id string, eventID string, query *ListWebhookEventAttemptsQuery, opts ...RequestOption) iter.Seq2[ListWebhookEventAttemptsItem, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+	}
+	return paginate[ListWebhookEventAttemptsItem](ctx, s.core, "/v1/webhooks/{id}/events/{event_id}/attempts", map[string]string{"id": id, "event_id": eventID}, q, opts)
 }
 
 // FormsService groups the forms operations.
@@ -3438,12 +3856,14 @@ func (s *AnalyticsService) Get(ctx context.Context, query *GetAnalyticsQuery, op
 
 // DeliverabilityService groups the deliverability operations.
 type DeliverabilityService struct {
-	core *core
+	core           *core
+	PlacementTests *DeliverabilityPlacementTestsService
 }
 
 func newDeliverabilityService(c *core) *DeliverabilityService {
 	return &DeliverabilityService{
-		core: c,
+		core:           c,
+		PlacementTests: newDeliverabilityPlacementTestsService(c),
 	}
 }
 
@@ -3457,6 +3877,76 @@ func (s *DeliverabilityService) Get(ctx context.Context, query *GetDeliverabilit
 	}
 	out := new(Deliverability)
 	err := s.core.do(ctx, "GET", "/v1/deliverability", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeliverabilityPlacementTestsService groups the deliverability.placementTests operations.
+type DeliverabilityPlacementTestsService struct {
+	core *core
+}
+
+func newDeliverabilityPlacementTestsService(c *core) *DeliverabilityPlacementTestsService {
+	return &DeliverabilityPlacementTestsService{
+		core: c,
+	}
+}
+
+// List: List inbox placement tests (GET /v1/deliverability/placement-tests).
+func (s *DeliverabilityPlacementTestsService) List(ctx context.Context, query *ListPlacementTestsQuery, opts ...RequestOption) (*ListPlacementTestsResponse, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+		if query.Before != nil {
+			setQuery(q, "before", *query.Before)
+		}
+	}
+	out := new(ListPlacementTestsResponse)
+	err := s.core.do(ctx, "GET", "/v1/deliverability/placement-tests", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListAll iterates over every item of List, fetching the following pages as needed.
+func (s *DeliverabilityPlacementTestsService) ListAll(ctx context.Context, query *ListPlacementTestsQuery, opts ...RequestOption) iter.Seq2[PlacementTest, error] {
+	q := url.Values{}
+	if query != nil {
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.After != nil {
+			setQuery(q, "after", *query.After)
+		}
+		if query.Before != nil {
+			setQuery(q, "before", *query.Before)
+		}
+	}
+	return paginate[PlacementTest](ctx, s.core, "/v1/deliverability/placement-tests", map[string]string{}, q, opts)
+}
+
+// Create: Run an inbox placement test (POST /v1/deliverability/placement-tests).
+func (s *DeliverabilityPlacementTestsService) Create(ctx context.Context, params *CreatePlacementTestParams, opts ...RequestOption) (*PlacementTestDetail, error) {
+	out := new(PlacementTestDetail)
+	err := s.core.do(ctx, "POST", "/v1/deliverability/placement-tests", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get an inbox placement test (GET /v1/deliverability/placement-tests/{id}).
+func (s *DeliverabilityPlacementTestsService) Get(ctx context.Context, id string, opts ...RequestOption) (*PlacementTestDetail, error) {
+	out := new(PlacementTestDetail)
+	err := s.core.do(ctx, "GET", "/v1/deliverability/placement-tests/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -3500,6 +3990,108 @@ func (s *ReportsDeliverabilityService) Get(ctx context.Context, query *GetDelive
 	}
 	out := new(DeliverabilityReport)
 	err := s.core.do(ctx, "GET", "/v1/reports/deliverability", map[string]string{}, q, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DMARCService groups the dmarc operations.
+type DMARCService struct {
+	core    *core
+	Domains *DMARCDomainsService
+}
+
+func newDMARCService(c *core) *DMARCService {
+	return &DMARCService{
+		core:    c,
+		Domains: newDMARCDomainsService(c),
+	}
+}
+
+// DMARCDomainsService groups the dmarc.domains operations.
+type DMARCDomainsService struct {
+	core    *core
+	Sources *DMARCDomainsSourcesService
+}
+
+func newDMARCDomainsService(c *core) *DMARCDomainsService {
+	return &DMARCDomainsService{
+		core:    c,
+		Sources: newDMARCDomainsSourcesService(c),
+	}
+}
+
+// List: List DMARC monitored domains (GET /v1/dmarc/domains).
+func (s *DMARCDomainsService) List(ctx context.Context, opts ...RequestOption) (*DMARCDomainList, error) {
+	out := new(DMARCDomainList)
+	err := s.core.do(ctx, "GET", "/v1/dmarc/domains", map[string]string{}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Create: Monitor a domain's DMARC reports (POST /v1/dmarc/domains).
+func (s *DMARCDomainsService) Create(ctx context.Context, params *CreateDMARCDomainParams, opts ...RequestOption) (*DMARCDomain, error) {
+	out := new(DMARCDomain)
+	err := s.core.do(ctx, "POST", "/v1/dmarc/domains", map[string]string{}, nil, params, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get: Get a DMARC monitored domain (GET /v1/dmarc/domains/{id}).
+func (s *DMARCDomainsService) Get(ctx context.Context, id string, opts ...RequestOption) (*DMARCDomain, error) {
+	out := new(DMARCDomain)
+	err := s.core.do(ctx, "GET", "/v1/dmarc/domains/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Delete: Stop monitoring a domain (DELETE /v1/dmarc/domains/{id}).
+func (s *DMARCDomainsService) Delete(ctx context.Context, id string, opts ...RequestOption) (*DeleteDMARCDomainResponse, error) {
+	out := new(DeleteDMARCDomainResponse)
+	err := s.core.do(ctx, "DELETE", "/v1/dmarc/domains/{id}", map[string]string{"id": id}, nil, nil, false, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DMARCDomainsSourcesService groups the dmarc.domains.sources operations.
+type DMARCDomainsSourcesService struct {
+	core *core
+}
+
+func newDMARCDomainsSourcesService(c *core) *DMARCDomainsSourcesService {
+	return &DMARCDomainsSourcesService{
+		core: c,
+	}
+}
+
+// List: List who sends as a domain (GET /v1/dmarc/domains/{id}/sources).
+func (s *DMARCDomainsSourcesService) List(ctx context.Context, id string, query *ListDMARCDomainSourcesQuery, opts ...RequestOption) (*DMARCSourceList, error) {
+	q := url.Values{}
+	if query != nil {
+		if query.From != nil {
+			setQuery(q, "from", *query.From)
+		}
+		if query.To != nil {
+			setQuery(q, "to", *query.To)
+		}
+		if query.Limit != nil {
+			setQuery(q, "limit", *query.Limit)
+		}
+		if query.Page != nil {
+			setQuery(q, "page", *query.Page)
+		}
+	}
+	out := new(DMARCSourceList)
+	err := s.core.do(ctx, "GET", "/v1/dmarc/domains/{id}/sources", map[string]string{"id": id}, q, nil, false, out, opts)
 	if err != nil {
 		return nil, err
 	}

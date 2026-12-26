@@ -20,9 +20,11 @@ type APIKey struct {
 	SendLimitPerDay Nullable[int64] `json:"send_limit_per_day,omitzero"`
 	// AllowedRecipients: Exact addresses and @domain entries the key may send to (To, Cc and Bcc); @domain does not cover subdomains. null: anyone.
 	AllowedRecipients Nullable[[]string] `json:"allowed_recipients,omitzero"`
-	CreatedAt         string             `json:"created_at"`
-	LastUsedAt        Nullable[string]   `json:"last_used_at,omitzero"`
-	RevokedAt         Nullable[string]   `json:"revoked_at,omitzero"`
+	// DomainID: The one domain the key may send from (its id). null: any verified domain of the team.
+	DomainID   Nullable[string] `json:"domain_id,omitzero"`
+	CreatedAt  string           `json:"created_at"`
+	LastUsedAt Nullable[string] `json:"last_used_at,omitzero"`
+	RevokedAt  Nullable[string] `json:"revoked_at,omitzero"`
 	// DisabledAt: Set while the key is switched off without being revoked (a suspended agent); requests with it are refused until it is turned back on.
 	DisabledAt Nullable[string] `json:"disabled_at,omitzero"`
 	// ExpiresAt: Set for connected-app keys, which rotate.
@@ -50,14 +52,24 @@ type APIKeyCreated struct {
 	SendLimitPerDay Nullable[int64] `json:"send_limit_per_day,omitzero"`
 	// AllowedRecipients: Exact addresses and @domain entries the key may send to (To, Cc and Bcc); @domain does not cover subdomains. null: anyone.
 	AllowedRecipients Nullable[[]string] `json:"allowed_recipients,omitzero"`
-	CreatedAt         *string            `json:"created_at,omitzero"`
+	// DomainID: The one domain the key may send from (its id). null: any verified domain of the team.
+	DomainID  Nullable[string] `json:"domain_id,omitzero"`
+	CreatedAt *string          `json:"created_at,omitzero"`
 }
 
 type AddDomainRequest struct {
 	// Domain: The domain name to register for sending
 	Domain string `json:"domain"`
-	// Region: Where we send from and store mail for this domain. Choose eu-west-2 (London, the default) or eu-central-1 (Frankfurt, if available to your team). You
+	// Region: Where we send from and store mail for this domain. Availability depends on your account. An unavailable region returns HTTP 422 with code region_not_a
 	Region *string `json:"region,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking *bool `json:"open_tracking,omitzero"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking *bool `json:"click_tracking,omitzero"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking *bool `json:"transactional_tracking,omitzero"`
+	// CustomReturnPath: As in Resend: the subdomain used for the Return-Path (MAIL FROM) address, which carries SPF and DMARC alignment and receives bounces. One DNS label of
+	CustomReturnPath *string `json:"custom_return_path,omitzero"`
 }
 
 type AddSuppressionsBatchParams struct {
@@ -175,7 +187,7 @@ type AnalyticsUsage struct {
 	Delivered *int64  `json:"delivered,omitzero"`
 	Bounced   *int64  `json:"bounced,omitzero"`
 	Limit     *int64  `json:"limit,omitzero"`
-	// Tier: The team's plan: free, starter, growth or scale. sent and limit are the team's own quota, which every member's sends count against; delivered and boun
+	// Tier: The team's plan: free, starter, growth, scale, scale_500k or scale_1m. sent and limit are the team's own quota, which every member's sends count again
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -378,13 +390,20 @@ type AutomationSegmentConfig struct {
 	SegmentID string `json:"segment_id"`
 }
 
-// AutomationSendEmailConfig: type send_email. The body (markdown or html, and text when sent) must contain {{unsubscribe_url}}.
+// AutomationSendEmailConfig: type send_email. Either a body (markdown or html, and text when sent), which must contain {{unsubscribe_url}}, or template_id. With template_id each s
 type AutomationSendEmailConfig struct {
-	Subject     string  `json:"subject"`
-	PreviewText *string `json:"preview_text,omitzero"`
-	Markdown    *string `json:"markdown,omitzero"`
-	HTML        *string `json:"html,omitzero"`
-	Text        *string `json:"text,omitzero"`
+	// Subject: With template_id, an empty subject uses the template's. Left out of a request, it reads as empty
+	Subject string `json:"subject"`
+	// TemplateID: A published template's id or alias. Not with markdown, html or text. Publish checks that it is published and has {{unsubscribe_url}}
+	TemplateID *string `json:"template_id,omitzero"`
+	// Variables: With template_id: template variable name to a fixed value (at most 1,000 characters) or { "var": path }, read at send time. Paths: event.<key> (the tr
+	Variables map[string]any `json:"variables,omitzero"`
+	// Template: Resend's shape, instead of template_id and variables. Stored and returned as template_id and variables.
+	Template    *AutomationSendEmailConfigTemplate `json:"template,omitzero"`
+	PreviewText *string                            `json:"preview_text,omitzero"`
+	Markdown    *string                            `json:"markdown,omitzero"`
+	HTML        *string                            `json:"html,omitzero"`
+	Text        *string                            `json:"text,omitzero"`
 	// From: Overrides settings.from: an address or Name <address> on a verified domain
 	From    *string `json:"from,omitzero"`
 	ReplyTo *string `json:"reply_to,omitzero"`
@@ -392,6 +411,14 @@ type AutomationSendEmailConfig struct {
 	TopicID *string `json:"topic_id,omitzero"`
 	// MaxLateHours: Skip the email when the run reaches it later than this
 	MaxLateHours *int64 `json:"max_late_hours,omitzero"`
+}
+
+// AutomationSendEmailConfigTemplate: Resend's shape, instead of template_id and variables. Stored and returned as template_id and variables.
+type AutomationSendEmailConfigTemplate struct {
+	// ID: A published template's id or alias
+	ID string `json:"id"`
+	// Variables: With template_id: template variable name to a fixed value (at most 1,000 characters) or { "var": path }, read at send time. Paths: event.<key> (the tr
+	Variables map[string]any `json:"variables,omitzero"`
 }
 
 type AutomationStep struct {
@@ -422,12 +449,19 @@ type AutomationStepConfig struct {
 	// Time: date_property: local time HH:MM in the contact's time zone, else the team's
 	Time *string `json:"time,omitzero"`
 	// Filter: type condition (and a trigger's filter). Leaves by condition_met and condition_not_met connections.
-	Filter      *AutomationCondition `json:"filter,omitzero"`
-	Subject     *string              `json:"subject,omitzero"`
-	PreviewText *string              `json:"preview_text,omitzero"`
-	Markdown    *string              `json:"markdown,omitzero"`
-	HTML        *string              `json:"html,omitzero"`
-	Text        *string              `json:"text,omitzero"`
+	Filter *AutomationCondition `json:"filter,omitzero"`
+	// Subject: With template_id, an empty subject uses the template's. Left out of a request, it reads as empty
+	Subject *string `json:"subject,omitzero"`
+	// TemplateID: A published template's id or alias. Not with markdown, html or text. Publish checks that it is published and has {{unsubscribe_url}}
+	TemplateID *string `json:"template_id,omitzero"`
+	// Variables: With template_id: template variable name to a fixed value (at most 1,000 characters) or { "var": path }, read at send time. Paths: event.<key> (the tr
+	Variables map[string]any `json:"variables,omitzero"`
+	// Template: Resend's shape, instead of template_id and variables. Stored and returned as template_id and variables.
+	Template    *AutomationStepConfigTemplate `json:"template,omitzero"`
+	PreviewText *string                       `json:"preview_text,omitzero"`
+	Markdown    *string                       `json:"markdown,omitzero"`
+	HTML        *string                       `json:"html,omitzero"`
+	Text        *string                       `json:"text,omitzero"`
 	// From: Overrides settings.from: an address or Name <address> on a verified domain
 	From    *string `json:"from,omitzero"`
 	ReplyTo *string `json:"reply_to,omitzero"`
@@ -450,6 +484,14 @@ type AutomationStepConfig struct {
 	Value Nullable[any] `json:"value,omitzero"`
 	// Rules: and, or: conditions, not nested
 	Rules []map[string]any `json:"rules,omitzero"`
+}
+
+// AutomationStepConfigTemplate: Resend's shape, instead of template_id and variables. Stored and returned as template_id and variables.
+type AutomationStepConfigTemplate struct {
+	// ID: A published template's id or alias
+	ID string `json:"id"`
+	// Variables: With template_id: template variable name to a fixed value (at most 1,000 characters) or { "var": path }, read at send time. Paths: event.<key> (the tr
+	Variables map[string]any `json:"variables,omitzero"`
 }
 
 type AutomationSummary struct {
@@ -556,11 +598,13 @@ type BatchSendResponseDataItem struct {
 type BatchSendResponseEmailsItem struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
+	// ScheduledAt: For a scheduled row: the send time its scheduled_at resolved to, in UTC.
+	ScheduledAt *string `json:"scheduled_at,omitzero"`
 }
 
 type Billing struct {
 	Object string `json:"object"`
-	// Plan: free, starter, growth or scale
+	// Plan: free, starter, growth, scale, scale_500k or scale_1m
 	Plan string `json:"plan"`
 	// Interval: How the subscription is billed; null without one
 	Interval *string `json:"interval"`
@@ -578,7 +622,7 @@ type Billing struct {
 	PaymentIssue *BillingPaymentIssue `json:"payment_issue"`
 	// Usage: This month's usage against the plan, the same numbers as GET /v1/usage. The month is the calendar month in UTC, not the billing period.
 	Usage BillingUsage `json:"usage"`
-	// NextTier: The plan above this one, with its price and limits; null on the top plan
+	// NextTier: The next available plan for this billing interval, with its price and limits. Null when there is no larger plan.
 	NextTier *BillingNextTier `json:"next_tier"`
 }
 
@@ -595,7 +639,7 @@ type BillingCheckout struct {
 	EffectiveAt *string `json:"effective_at"`
 }
 
-// BillingNextTier: The plan above this one, with its price and limits; null on the top plan
+// BillingNextTier: The next available plan for this billing interval, with its price and limits. Null when there is no larger plan.
 type BillingNextTier struct {
 	Plan string `json:"plan"`
 	Name string `json:"name"`
@@ -613,6 +657,8 @@ type BillingNextTierLimits struct {
 	Segments int64 `json:"segments"`
 	// Broadcasts: Broadcasts a month
 	Broadcasts int64 `json:"broadcasts"`
+	// ValidationChecksIncluded: Included mailbox checks per month
+	ValidationChecksIncluded int64 `json:"validation_checks_included"`
 	// Domains: Sending domains; null means no cap
 	Domains *int64 `json:"domains"`
 	// Members: People on the team, the owner included
@@ -677,9 +723,13 @@ type BillingUsageDomains struct {
 
 // BillingUsageEmailValidations: Email Validation API use this month; present only for teams with it enabled
 type BillingUsageEmailValidations struct {
-	// Checks: Addresses checked, free and paid
+	// IncludedLimit: Mailbox checks included each month
+	IncludedLimit int64 `json:"included_limit"`
+	// IncludedRemaining: Included checks left this month
+	IncludedRemaining int64 `json:"included_remaining"`
+	// Checks: All addresses checked, including free and cached results
 	Checks int64 `json:"checks"`
-	// PaidChecks: Paid Amazon SES checks
+	// PaidChecks: Mailbox checks charged to prepaid credits
 	PaidChecks int64 `json:"paid_checks"`
 	// CreditsUsed: Email credits those checks used
 	CreditsUsed int64 `json:"credits_used"`
@@ -721,11 +771,13 @@ type Broadcast struct {
 	HTML        Nullable[string] `json:"html,omitzero"`
 	Text        Nullable[string] `json:"text,omitzero"`
 	Markdown    Nullable[string] `json:"markdown,omitzero"`
-	Status      string           `json:"status"`
-	ScheduledAt Nullable[string] `json:"scheduled_at,omitzero"`
-	QueuedAt    Nullable[string] `json:"queued_at,omitzero"`
-	SentAt      Nullable[string] `json:"sent_at,omitzero"`
-	CanceledAt  Nullable[string] `json:"canceled_at,omitzero"`
+	// Design: Not in Resend. The visual email html and text were rendered from, or null. Present only while the visual editor is enabled for the team.
+	Design      Nullable[EmailDesign] `json:"design,omitzero"`
+	Status      string                `json:"status"`
+	ScheduledAt Nullable[string]      `json:"scheduled_at,omitzero"`
+	QueuedAt    Nullable[string]      `json:"queued_at,omitzero"`
+	SentAt      Nullable[string]      `json:"sent_at,omitzero"`
+	CanceledAt  Nullable[string]      `json:"canceled_at,omitzero"`
 	// ArchivedAt: When the broadcast was archived. Archived broadcasts are left out of the list unless archived=true or archived=all.
 	ArchivedAt Nullable[string] `json:"archived_at,omitzero"`
 	// PausedAt: Set when the campaign was stopped mid-send by the deliverability guard
@@ -767,11 +819,13 @@ type BroadcastDetail struct {
 	HTML        Nullable[string] `json:"html,omitzero"`
 	Text        Nullable[string] `json:"text,omitzero"`
 	Markdown    Nullable[string] `json:"markdown,omitzero"`
-	Status      string           `json:"status"`
-	ScheduledAt Nullable[string] `json:"scheduled_at,omitzero"`
-	QueuedAt    Nullable[string] `json:"queued_at,omitzero"`
-	SentAt      Nullable[string] `json:"sent_at,omitzero"`
-	CanceledAt  Nullable[string] `json:"canceled_at,omitzero"`
+	// Design: Not in Resend. The visual email html and text were rendered from, or null. Present only while the visual editor is enabled for the team.
+	Design      Nullable[EmailDesign] `json:"design,omitzero"`
+	Status      string                `json:"status"`
+	ScheduledAt Nullable[string]      `json:"scheduled_at,omitzero"`
+	QueuedAt    Nullable[string]      `json:"queued_at,omitzero"`
+	SentAt      Nullable[string]      `json:"sent_at,omitzero"`
+	CanceledAt  Nullable[string]      `json:"canceled_at,omitzero"`
 	// ArchivedAt: When the broadcast was archived. Archived broadcasts are left out of the list unless archived=true or archived=all.
 	ArchivedAt Nullable[string] `json:"archived_at,omitzero"`
 	// PausedAt: Set when the campaign was stopped mid-send by the deliverability guard
@@ -897,11 +951,13 @@ type BroadcastSendResult struct {
 	HTML        Nullable[string] `json:"html,omitzero"`
 	Text        Nullable[string] `json:"text,omitzero"`
 	Markdown    Nullable[string] `json:"markdown,omitzero"`
-	Status      string           `json:"status"`
-	ScheduledAt Nullable[string] `json:"scheduled_at,omitzero"`
-	QueuedAt    Nullable[string] `json:"queued_at,omitzero"`
-	SentAt      Nullable[string] `json:"sent_at,omitzero"`
-	CanceledAt  Nullable[string] `json:"canceled_at,omitzero"`
+	// Design: Not in Resend. The visual email html and text were rendered from, or null. Present only while the visual editor is enabled for the team.
+	Design      Nullable[EmailDesign] `json:"design,omitzero"`
+	Status      string                `json:"status"`
+	ScheduledAt Nullable[string]      `json:"scheduled_at,omitzero"`
+	QueuedAt    Nullable[string]      `json:"queued_at,omitzero"`
+	SentAt      Nullable[string]      `json:"sent_at,omitzero"`
+	CanceledAt  Nullable[string]      `json:"canceled_at,omitzero"`
 	// ArchivedAt: When the broadcast was archived. Archived broadcasts are left out of the list unless archived=true or archived=all.
 	ArchivedAt Nullable[string] `json:"archived_at,omitzero"`
 	// PausedAt: Set when the campaign was stopped mid-send by the deliverability guard
@@ -1033,6 +1089,27 @@ type ContactExport struct {
 	ExportedAt string            `json:"exported_at"`
 }
 
+type ContactImportJob struct {
+	Object string `json:"object"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Status string `json:"status"`
+	// Total: Unique contacts accepted after preview.
+	Total int64 `json:"total"`
+	// Processed: Contacts saved in completed batches.
+	Processed int64 `json:"processed"`
+	Created   int64 `json:"created"`
+	Updated   int64 `json:"updated"`
+	// Skipped: Rows excluded during preview. Excluded from total.
+	Skipped int64 `json:"skipped"`
+	// Suppressed: Addresses suppressed at admission for unsubscribes or bounces, including rows not yet processed.
+	Suppressed int64   `json:"suppressed"`
+	Error      *string `json:"error"`
+	CreatedAt  string  `json:"created_at"`
+	UpdatedAt  string  `json:"updated_at"`
+	FinishedAt *string `json:"finished_at"`
+}
+
 type ContactList struct {
 	Object   string            `json:"object"`
 	HasMore  bool              `json:"has_more"`
@@ -1055,7 +1132,7 @@ type ContactList struct {
 	ContactLimit *int64 `json:"contact_limit,omitzero"`
 	// ContactLimitBase: The team's plan contact limit without overrides
 	ContactLimitBase *int64 `json:"contact_limit_base,omitzero"`
-	// Tier: The team's own plan: free, starter, growth or scale.
+	// Tier: The team's own plan: free, starter, growth, scale, scale_500k or scale_1m.
 	Tier *string `json:"tier,omitzero"`
 }
 
@@ -1173,6 +1250,8 @@ type CreateAPIKeyRequest struct {
 	SendLimitPerDay Nullable[int64] `json:"send_limit_per_day,omitzero"`
 	// AllowedRecipients: Exact addresses and @domain entries the key may send to (To, Cc and Bcc); @domain does not cover subdomains. null: anyone.
 	AllowedRecipients Nullable[[]string] `json:"allowed_recipients,omitzero"`
+	// DomainID: The one domain the key may send from (its id). null: any verified domain of the team.
+	DomainID Nullable[string] `json:"domain_id,omitzero"`
 }
 
 type CreateActivationCheckoutParams struct {
@@ -1236,21 +1315,28 @@ type CreateBroadcastRequest struct {
 	// TemplateID: Not in Resend, and only on create (PATCH ignores it). Start from a template (id or alias): its current content, as the template editor shows it, is co
 	TemplateID *string `json:"template_id,omitzero"`
 	// From: Sender on a verified domain. Give it a display name, "Acme <updates@example.com>": without one most inboxes, Gmail among them, show the local part ("u
-	From        *string          `json:"from,omitzero"`
-	ReplyTo     Nullable[string] `json:"reply_to,omitzero"`
-	Subject     *string          `json:"subject,omitzero"`
+	From    *string          `json:"from,omitzero"`
+	ReplyTo Nullable[string] `json:"reply_to,omitzero"`
+	Subject *string          `json:"subject,omitzero"`
+	// PreviewText: The inbox preview line. On update, null leaves it as it is; send "" to clear it. With a design, it is rendered into the HTML.
 	PreviewText Nullable[string] `json:"preview_text,omitzero"`
 	// Markdown: Markdown body. Must include {{unsubscribe_url}} or {{{RESEND_UNSUBSCRIBE_URL}}} before sending.
 	Markdown *string `json:"markdown,omitzero"`
 	// HTML: HTML body, at most 100,000 characters. HTML with merge tags is parsed to place each value, so it must stay within 131,072 characters, 10,000 tags, 300
 	HTML Nullable[string] `json:"html,omitzero"`
 	Text Nullable[string] `json:"text,omitzero"`
+	// Design: Not in Resend. A visual email as blocks. SMTPfast renders html and text from it on every save, so it cannot be sent with html, markdown or text (400).
+	Design Nullable[EmailDesign] `json:"design,omitzero"`
 	// TrackOpens: Add the open-tracking pixel to each email. Available on every plan.
 	TrackOpens *bool `json:"track_opens,omitzero"`
 	// TrackClicks: Send each link through the click tracker. Available on every plan.
 	TrackClicks *bool `json:"track_clicks,omitzero"`
 	// SendOverMinutes: Not in Resend. Spread the send evenly over this many minutes from the send time (or scheduled_at): recipient i of N goes out at start + i * window / N
 	SendOverMinutes Nullable[int64] `json:"send_over_minutes,omitzero"`
+	// Send: Only on create (PATCH ignores it). true sends the new broadcast at once, as POST /v1/broadcasts/{id}/send does. A key with inbox, recipient, send or d
+	Send *bool `json:"send,omitzero"`
+	// ScheduledAt: Only on create (PATCH ignores it). Schedule the new broadcast, up to 30 days ahead: ISO 8601 or plain English such as "in 2 hours" or "tomorrow at 9am
+	ScheduledAt *string `json:"scheduled_at,omitzero"`
 }
 
 type CreateCliDeviceCodeParams struct {
@@ -1277,6 +1363,7 @@ type CreateCliDeviceCodeResponse struct {
 
 // CreateContactBatchRequest: Create or update up to 500 contacts, matched by email. Fields sent replace the stored ones; fields left out stay. segment_ids only adds memberships.
 type CreateContactBatchRequest struct {
+	Source   *string                `json:"source,omitzero"`
 	Contacts []CreateContactRequest `json:"contacts"`
 	// SegmentIDs: Manual segments to add every contact to, for contacts that do not name their own
 	SegmentIDs []string `json:"segment_ids,omitzero"`
@@ -1308,6 +1395,7 @@ type CreateContactParams struct {
 	SegmentIDs []string `json:"segment_ids,omitzero"`
 	// Topics: Topic choices for the contact, as in Resend. In a batch, a contact's own topics replace the batch's topics. For a contact that already exists, an opt_
 	Topics   []ContactTopicChoice   `json:"topics,omitzero"`
+	Source   *string                `json:"source,omitzero"`
 	Contacts []CreateContactRequest `json:"contacts,omitzero"`
 	// OnConflict: What to do with an email the team already has: upsert updates it (fields, segments and topics), skip leaves it as it is and adds only new contacts. Sa
 	OnConflict *string `json:"on_conflict,omitzero"`
@@ -1315,6 +1403,28 @@ type CreateContactParams struct {
 	Existing *string `json:"existing,omitzero"`
 	// SkipInvalid: Import the valid contacts and return the invalid ones in errors, instead of refusing the whole batch with 400. With no valid contact left the answer i
 	SkipInvalid *bool `json:"skip_invalid,omitzero"`
+	// Files: Provider files with original names. Up to 8 MiB, or 28 MiB of gzip data for background imports.
+	Files []CreateContactParamsFilesItem `json:"files,omitzero"`
+	// Preview: Preview provider files without saving. Set false only after reviewing counts and mappings.
+	Preview *bool `json:"preview,omitzero"`
+	// PreviewToken: Required with preview false. Copy the token from the preview for this team and import.
+	PreviewToken *string `json:"preview_token,omitzero"`
+	// Columns: Exact column headers mapped to email, first_name, last_name, full_name, status, created_at or skip.
+	Columns map[string]string `json:"columns,omitzero"`
+	// ConfirmConsent: Only set true after the user explicitly confirms consent for every unknown value mapped to active. This confirmation is audited.
+	ConfirmConsent *bool `json:"confirm_consent,omitzero"`
+	// Statuses: Unknown status values or Mailchimp filenames mapped to active, unsubscribed, bounced or skip.
+	Statuses map[string]string `json:"statuses,omitzero"`
+}
+
+type CreateContactParamsFilesItem struct {
+	Name string `json:"name"`
+	// Csv: CSV text including the header.
+	Csv *string `json:"csv,omitzero"`
+	// Base64: Mailchimp ZIP or gzip bytes in standard base64.
+	Base64 *string `json:"base64,omitzero"`
+	// Encoding: Compress each original file separately.
+	Encoding *string `json:"encoding,omitzero"`
 }
 
 type CreateContactPropertyParams struct {
@@ -1346,25 +1456,22 @@ type CreateContactRequest struct {
 	Topics []ContactTopicChoice `json:"topics,omitzero"`
 }
 
-type CreateContactResponse struct {
-	Object  string  `json:"object"`
-	ID      *string `json:"id,omitzero"`
-	HasMore *bool   `json:"has_more,omitzero"`
-	// Data: One entry per contact written or skipped, in request order. A repeated email appears once per row.
-	Data []ContactBatchItem `json:"data,omitzero"`
-	// Errors: The contacts left out with skip_invalid, by their index in the request. Empty otherwise.
-	Errors []CreateContactResponseErrorsItem `json:"errors,omitzero"`
-}
-
-type CreateContactResponseErrorsItem struct {
-	Index int64   `json:"index"`
-	Email *string `json:"email"`
-	Error string  `json:"error"`
+type CreateDMARCDomainParams struct {
+	// Domain: The domain whose From addresses the reports cover, such as your company domain or a subdomain with its own DMARC record.
+	Domain string `json:"domain"`
 }
 
 type CreateEventResponse struct {
 	Object string `json:"object"`
 	ID     string `json:"id"`
+}
+
+type CreateForwardingRuleParams struct {
+	// LocalPart: The part before the @; empty or * for every address on the domain
+	LocalPart *string `json:"local_part,omitzero"`
+	// Destinations: The full list. A destination on a domain that receives mail on SMTPfast is refused.
+	Destinations []string `json:"destinations"`
+	Enabled      *bool    `json:"enabled,omitzero"`
 }
 
 type CreateInboxDraftParams struct {
@@ -1416,10 +1523,33 @@ type CreateLinkDomainRequest struct {
 	Hostname string `json:"hostname"`
 }
 
+type CreatePlacementTestParams struct {
+	// From: On a verified domain. Optional with a template or broadcast that has one.
+	From    *string `json:"from,omitzero"`
+	Subject *string `json:"subject,omitzero"`
+	HTML    *string `json:"html,omitzero"`
+	Text    *string `json:"text,omitzero"`
+	ReplyTo *string `json:"reply_to,omitzero"`
+	// Category: As on POST /v1/emails. A broadcast is always marketing.
+	Category    *string                            `json:"category,omitzero"`
+	Template    *CreatePlacementTestParamsTemplate `json:"template,omitzero"`
+	BroadcastID *string                            `json:"broadcast_id,omitzero"`
+}
+
+type CreatePlacementTestParamsTemplate struct {
+	// ID: Template id or alias
+	ID        string         `json:"id"`
+	Variables map[string]any `json:"variables,omitzero"`
+}
+
 type CreateSegmentRequest struct {
 	Name        string           `json:"name"`
 	Description Nullable[string] `json:"description,omitzero"`
 	Color       Nullable[string] `json:"color,omitzero"`
+	// Type: dynamic needs rules, and counts toward the plan's dynamic segment limit (402 over it). A team without dynamic segments gets 403 for dynamic.
+	Type *string `json:"type,omitzero"`
+	// Rules: Who is in a dynamic segment: contacts who meet all (or any) of 1 to 10 conditions. Conditions do not nest.
+	Rules *SegmentRules `json:"rules,omitzero"`
 }
 
 // CreateSignupFormRequest: Keys are snake_case, as in the form object. The older camelCase spelling of each key (buttonText, doubleOptIn, welcomeEmailEnabled and so on) is still
@@ -1484,7 +1614,7 @@ type CreateTeamInviteParams struct {
 	Role  *string `json:"role,omitzero"`
 }
 
-// CreateTemplateRequest: Requires html, or markdown (an SMTPfast addition).
+// CreateTemplateRequest: Requires html, or markdown or design (SMTPfast additions).
 type CreateTemplateRequest struct {
 	Name string `json:"name"`
 	// Alias: A second handle, unique in the team, that works wherever the id does.
@@ -1504,8 +1634,12 @@ type CreateTemplateRequest struct {
 	// PreviewText: Not in Resend. The inbox preview line, put into the email as a hidden first line.
 	PreviewText Nullable[string] `json:"preview_text,omitzero"`
 	// Category: Not in Resend. A label for grouping templates in the dashboard.
-	Category  Nullable[string]   `json:"category,omitzero"`
-	Variables []TemplateVariable `json:"variables,omitzero"`
+	Category Nullable[string] `json:"category,omitzero"`
+	// FolderID: Not in Resend. The template folder to put it in (see /v1/template-folders); null takes it out of its folder. An unknown folder answers 404. Changing o
+	FolderID Nullable[string] `json:"folder_id,omitzero"`
+	// Design: Not in Resend. A visual email as blocks. SMTPfast renders html and text from it on every save, so it cannot be sent with html, markdown or text (400).
+	Design    Nullable[EmailDesign] `json:"design,omitzero"`
+	Variables []TemplateVariable    `json:"variables,omitzero"`
 }
 
 type CreateTopicRequest struct {
@@ -1526,6 +1660,115 @@ type CreateWebhookRequest struct {
 	Events []string `json:"events,omitzero"`
 	// Format: Payload format. standard is the signed JSON envelope; discord and slack post readable messages to a chat webhook URL. Detected from the URL when left
 	Format *string `json:"format,omitzero"`
+}
+
+// DMARCDomain: A domain whose DMARC aggregate reports SMTPfast receives and reads. Any domain you control, not only sending domains. Adding report_address to the dom
+type DMARCDomain struct {
+	Object string `json:"object"`
+	ID     string `json:"id"`
+	Domain string `json:"domain"`
+	// Status: waiting_dns until the domain's own DMARC record (dns_record.name) lists report_address. SMTPfast checks every 10 minutes for the first day, then daily
+	Status string `json:"status"`
+	// ReportAddress: The address to add to the domain's DMARC rua, as mailto:<report_address>. Unique to this domain; adding the domain again after removing it gives a new
+	ReportAddress string `json:"report_address"`
+	// DNSRecord: The DMARC record to publish: the current one with report_address added to rua and every other tag kept. With no record: for a subdomain under its pare
+	DNSRecord      DMARCDomainDNSRecord `json:"dns_record"`
+	Policy         *DMARCPolicy         `json:"policy"`
+	LastDNSCheckAt *string              `json:"last_dns_check_at"`
+	// ConnectedAt: When the record first listed report_address.
+	ConnectedAt *string `json:"connected_at"`
+	// LastReportAt: When the last report from a known receiver arrived.
+	LastReportAt *string `json:"last_report_at"`
+	CreatedAt    string  `json:"created_at"`
+}
+
+// DMARCDomainDNSRecord: The DMARC record to publish: the current one with report_address added to rua and every other tag kept. With no record: for a subdomain under its pare
+type DMARCDomainDNSRecord struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+	// Value: Null when SMTPfast cannot suggest a record safely; issue says why. Then add mailto:<report_address> to the rua tag of your record yourself.
+	Value *string `json:"value"`
+	// Current: The record published at the last check, if exactly one.
+	Current *string `json:"current"`
+	// Issue: Why value is null: lookup_failed (the DNS lookup did not work yet; SMTPfast tries again), several_records (receivers ignore a domain with more than on
+	Issue *string `json:"issue"`
+}
+
+type DMARCDomainList struct {
+	Object    string                   `json:"object"`
+	HasMore   bool                     `json:"has_more"`
+	Data      []DMARCDomain            `json:"data"`
+	Allowance DMARCDomainListAllowance `json:"allowance"`
+}
+
+type DMARCDomainListAllowance struct {
+	// Limit: Domains the plan monitors: Free 1, Starter 2, Growth 10, Scale 25.
+	Limit int64 `json:"limit"`
+	// Used: Domains monitored now.
+	Used int64 `json:"used"`
+}
+
+type DMARCError struct {
+	Error string  `json:"error"`
+	Code  *string `json:"code,omitzero"`
+	// Allowance: With dmarc_domain_limit_reached: the plan's limit and the domains monitored.
+	Allowance *DMARCErrorAllowance `json:"allowance,omitzero"`
+}
+
+// DMARCErrorAllowance: With dmarc_domain_limit_reached: the plan's limit and the domains monitored.
+type DMARCErrorAllowance struct {
+	// Limit: Domains the plan monitors: Free 1, Starter 2, Growth 10, Scale 25.
+	Limit int64 `json:"limit"`
+	// Used: Domains monitored now.
+	Used int64 `json:"used"`
+}
+
+// DMARCPolicy: The domain's DMARC record as of the last check, tag by tag.
+type DMARCPolicy struct {
+	P  *string `json:"p"`
+	Sp *string `json:"sp"`
+	Np *string `json:"np"`
+	// T: t=y, test mode (RFC 9989).
+	T bool `json:"t"`
+	// Pct: Removed in RFC 9989; shown when the record still has it.
+	Pct   *int64   `json:"pct"`
+	Adkim string   `json:"adkim"`
+	Aspf  string   `json:"aspf"`
+	Rua   []string `json:"rua"`
+}
+
+// DMARCSource: One IP address that sent mail as the domain, with its totals over the days asked for, from the receivers' aggregate reports.
+type DMARCSource struct {
+	Object   string `json:"object"`
+	SourceIP string `json:"source_ip"`
+	// Provider: The sending service, when known, such as google, microsoft or smtpfast.
+	Provider *string `json:"provider"`
+	// PtrName: The IP's reverse DNS name.
+	PtrName *string `json:"ptr_name"`
+	// PtrConfirmed: The reverse DNS name resolves back to the IP.
+	PtrConfirmed *bool  `json:"ptr_confirmed"`
+	Status       string `json:"status"`
+	Messages     int64  `json:"messages"`
+	// DMARCPass: Messages with aligned DKIM or aligned SPF.
+	DMARCPass   int64 `json:"dmarc_pass"`
+	DKIMAligned int64 `json:"dkim_aligned"`
+	SPFAligned  int64 `json:"spf_aligned"`
+	// Quarantined: Messages the receivers sent to spam because of the policy.
+	Quarantined int64 `json:"quarantined"`
+	// Rejected: Messages the receivers refused because of the policy.
+	Rejected int64  `json:"rejected"`
+	FirstDay string `json:"first_day"`
+	LastDay  string `json:"last_day"`
+}
+
+type DMARCSourceList struct {
+	Object  string        `json:"object"`
+	HasMore bool          `json:"has_more"`
+	Data    []DMARCSource `json:"data"`
+	// From: The first UTC day counted, after limiting to the plan's history.
+	From string `json:"from"`
+	// To: The last UTC day counted.
+	To string `json:"to"`
 }
 
 type DNSRecord struct {
@@ -1571,6 +1814,18 @@ type DeleteContactsParams struct {
 	IDs     []string `json:"ids,omitzero"`
 	Confirm *string  `json:"confirm,omitzero"`
 	Status  *string  `json:"status,omitzero"`
+}
+
+type DeleteDMARCDomainResponse struct {
+	Object  string `json:"object"`
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
+}
+
+type DeleteForwardingRuleResponse struct {
+	Object  *string `json:"object,omitzero"`
+	ID      *string `json:"id,omitzero"`
+	Deleted *bool   `json:"deleted,omitzero"`
 }
 
 type DeleteInboxDraftResponse struct {
@@ -1803,7 +2058,7 @@ type DeliverabilityWindow struct {
 	Providers []DeliverabilityProvider `json:"providers"`
 }
 
-// Domain: POST /v1/domains returns id, domain, region, status, dns_records and created_at. GET /v1/domains/{id} adds the verification detail, a live DNS check o
+// Domain: POST /v1/domains returns id, domain, region, status, tracking settings, dns_records and created_at. GET /v1/domains/{id} adds the verification detail,
 type Domain struct {
 	ID     string `json:"id"`
 	Domain string `json:"domain"`
@@ -1830,6 +2085,12 @@ type Domain struct {
 	DMARCStatus    *string                      `json:"dmarc_status,omitzero"`
 	MailFromStatus *string                      `json:"mail_from_status,omitzero"`
 	MailFromDomain Nullable[string]             `json:"mail_from_domain,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking bool `json:"open_tracking"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking bool `json:"click_tracking"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking bool `json:"transactional_tracking"`
 	// FeedbackForwarding: GET /v1/domains/{id} only. True when the email provider also emails raw bounce and complaint copies to the Return-Path address. Off for new domains; c
 	FeedbackForwarding *bool            `json:"feedback_forwarding,omitzero"`
 	VerifiedAt         Nullable[string] `json:"verified_at,omitzero"`
@@ -1889,10 +2150,16 @@ type DomainListItem struct {
 	SPFStatus   string `json:"spf_status"`
 	DMARCStatus string `json:"dmarc_status"`
 	// DKIMMode: How the domain signs with DKIM. easy: three CNAME records that point at the email provider's keys. byo: one TXT record at smtpfast._domainkey.<domain>
-	DKIMMode         *string `json:"dkim_mode,omitzero"`
-	VerifiedAt       *string `json:"verified_at"`
-	CreatedAt        string  `json:"created_at"`
-	ReceivingEnabled bool    `json:"receiving_enabled"`
+	DKIMMode   *string `json:"dkim_mode,omitzero"`
+	VerifiedAt *string `json:"verified_at"`
+	CreatedAt  string  `json:"created_at"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking bool `json:"open_tracking"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking bool `json:"click_tracking"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking bool `json:"transactional_tracking"`
+	ReceivingEnabled      bool `json:"receiving_enabled"`
 	// ReceivingStatus: disabled, pending, active or failed
 	ReceivingStatus string `json:"receiving_status"`
 }
@@ -1922,6 +2189,16 @@ type DomainReceivingMXRecord struct {
 type DomainReceivingPublishedMXItem struct {
 	Priority *int64  `json:"priority,omitzero"`
 	Exchange *string `json:"exchange,omitzero"`
+}
+
+type DuplicateAutomationParams struct {
+	// Name: The copy's name
+	Name *string `json:"name,omitzero"`
+}
+
+type DuplicateBroadcastParams struct {
+	// Name: Name for the copy. It is trimmed, and cut to 200 characters if longer. Left out, empty or not a string: the original's name with " (copy)" appended.
+	Name *string `json:"name,omitzero"`
 }
 
 type DuplicateBroadcastResponse struct {
@@ -1968,6 +2245,63 @@ type Email struct {
 	ErrorMessage   *string `json:"error_message"`
 	// Events: Every event of the email, oldest first.
 	Events []EmailEventsItem `json:"events"`
+}
+
+// EmailDesign: Not in Resend. A visual email: a theme and up to 100 blocks (blocks inside columns count), at most 256 KB as JSON. Text fields can hold merge tags suc
+type EmailDesign struct {
+	Schema int64              `json:"schema"`
+	Theme  EmailDesignTheme   `json:"theme"`
+	Blocks []EmailDesignBlock `json:"blocks"`
+}
+
+// EmailDesignBlock: One block. Each type takes its own fields: heading (level, text), text (markdown), image (src, alt, href, width), button (label, href, style), divider
+type EmailDesignBlock struct {
+	ID    string  `json:"id"`
+	Type  string  `json:"type"`
+	Align *string `json:"align,omitzero"`
+	Level *int64  `json:"level,omitzero"`
+	Text  *string `json:"text,omitzero"`
+	// Markdown: Paragraphs, - lists, > quotes, # headings, **bold**, *italic*, `code` and [links](url).
+	Markdown *string          `json:"markdown,omitzero"`
+	Src      *string          `json:"src,omitzero"`
+	Alt      *string          `json:"alt,omitzero"`
+	Href     Nullable[string] `json:"href,omitzero"`
+	Width    *int64           `json:"width,omitzero"`
+	Label    *string          `json:"label,omitzero"`
+	Style    *string          `json:"style,omitzero"`
+	// MobileFullWidth: Button only: spans the column on phones.
+	MobileFullWidth *bool                `json:"mobile_full_width,omitzero"`
+	Height          *int64               `json:"height,omitzero"`
+	Ratio           *string              `json:"ratio,omitzero"`
+	Columns         [][]EmailDesignBlock `json:"columns,omitzero"`
+	// Rows: Rows only: label and value pairs, values set to the right. Both can hold merge tags.
+	Rows []EmailDesignBlockRowsItem `json:"rows,omitzero"`
+	// Total: Rows only: the last row is the total, in bold under a rule.
+	Total            *bool            `json:"total,omitzero"`
+	HTML             *string          `json:"html,omitzero"`
+	UnsubscribeLabel Nullable[string] `json:"unsubscribe_label,omitzero"`
+}
+
+type EmailDesignBlockRowsItem struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+type EmailDesignTheme struct {
+	Background string `json:"background"`
+	Card       string `json:"card"`
+	Text       string `json:"text"`
+	Heading    string `json:"heading"`
+	Accent     string `json:"accent"`
+	Font       string `json:"font"`
+	// Link: Link colour. Left out, the accent made readable on the card.
+	Link *string `json:"link,omitzero"`
+	// Button: Button fill. Left out, the accent.
+	Button *string `json:"button,omitzero"`
+	// ButtonText: Button label colour. Left out, white or near-black, whichever reads better on the fill.
+	ButtonText *string `json:"button_text,omitzero"`
+	// Layout: The page around the blocks. Left out, card. letter: no card, a 540px reading column. changelog: no card, text above the main heading set small, quiet
+	Layout *string `json:"layout,omitzero"`
 }
 
 type EmailEventsItem struct {
@@ -2022,10 +2356,12 @@ type EmailValidation struct {
 	Checks EmailValidationChecks `json:"checks"`
 	// DidYouMean: The address with a common domain typo fixed, such as gmial.com to gmail.com
 	DidYouMean *string `json:"did_you_mean"`
-	// Source: local: our free checks answered. cache: free, within 30 days of this team's own paid check of the address (repeats do not extend it). ses: a paid chec
+	// Source: local covers free syntax, disposable and DNS checks and hard bounces on your team's list in the last 90 days (mailbox low). cache is a free repeat wit
 	Source string `json:"source"`
-	// CreditsUsed: Email credits this address used: 15 for a paid check, else 0
+	// CreditsUsed: 15 credits for an extra mailbox check, 0 for an included, free or refunded check
 	CreditsUsed int64 `json:"credits_used"`
+	// IncludedRemaining: Included mailbox checks left for this team in the current UTC month
+	IncludedRemaining int64 `json:"included_remaining"`
 }
 
 type EmailValidationChecks struct {
@@ -2043,10 +2379,60 @@ type EmailValidationChecks struct {
 	Random *string `json:"random"`
 }
 
+type EmailValidationEstimate struct {
+	Object string `json:"object"`
+	// Total: Distinct addresses after trimming and lowercasing
+	Total       int64                              `json:"total"`
+	FreeAnswers EmailValidationEstimateFreeAnswers `json:"free_answers"`
+	// NeedsMailboxCheck: Addresses still needing SES, including checks covered by the plan
+	NeedsMailboxCheck int64 `json:"needs_mailbox_check"`
+	// IncludedRemaining: Included mailbox checks left for this team in the current UTC month
+	IncludedRemaining int64 `json:"included_remaining"`
+	// CreditsEstimate: 15 credits per mailbox check beyond the current included balance
+	CreditsEstimate int64 `json:"credits_estimate"`
+}
+
+type EmailValidationEstimateFreeAnswers struct {
+	Local int64 `json:"local"`
+	Cache int64 `json:"cache"`
+}
+
+type EmailValidationItem struct {
+	Object string `json:"object"`
+	// Email: The address as checked: trimmed and in lower case
+	Email string `json:"email"`
+	// Result: deliverable: send to it. risky: it may bounce, or is disposable or random input. undeliverable: it will not receive mail. unknown: no answer.
+	Result string                    `json:"result"`
+	Checks EmailValidationItemChecks `json:"checks"`
+	// DidYouMean: The address with a common domain typo fixed, such as gmial.com to gmail.com
+	DidYouMean *string `json:"did_you_mean"`
+	// Source: local covers free syntax, disposable and DNS checks and hard bounces on your team's list in the last 90 days (mailbox low). cache is a free repeat wit
+	Source string `json:"source"`
+	// CreditsUsed: 15 credits for an extra mailbox check, 0 for an included, free or refunded check
+	CreditsUsed int64 `json:"credits_used"`
+}
+
+type EmailValidationItemChecks struct {
+	// Syntax: The address has valid syntax. Confidence high, medium or low; null when it was not checked.
+	Syntax *string `json:"syntax"`
+	// DNS: The domain has DNS records that take mail. Confidence high, medium or low; null when it was not checked.
+	DNS *string `json:"dns"`
+	// Mailbox: The mailbox exists. Confidence high, medium or low; null when it was not checked.
+	Mailbox *string `json:"mailbox"`
+	// Role: A role address such as info@ or support@. Confidence high, medium or low; null when it was not checked.
+	Role *string `json:"role"`
+	// Disposable: A disposable (throwaway) mailbox. Confidence high, medium or low; null when it was not checked.
+	Disposable *string `json:"disposable"`
+	// Random: The address looks randomly generated. Confidence high, medium or low; null when it was not checked.
+	Random *string `json:"random"`
+}
+
 type EmailValidationList struct {
-	Object  string            `json:"object"`
-	HasMore bool              `json:"has_more"`
-	Data    []EmailValidation `json:"data"`
+	Object  string                `json:"object"`
+	HasMore bool                  `json:"has_more"`
+	Data    []EmailValidationItem `json:"data"`
+	// IncludedRemaining: Included mailbox checks left for this team in the current UTC month
+	IncludedRemaining int64 `json:"included_remaining"`
 	// CreditsUsed: Email credits the whole batch used
 	CreditsUsed int64 `json:"credits_used"`
 }
@@ -2054,6 +2440,28 @@ type EmailValidationList struct {
 type Error struct {
 	// Error: A human-readable error message
 	Error string `json:"error"`
+	// Code: A machine-readable reason, on errors that have one.
+	Code *string `json:"code,omitzero"`
+	// Issues: Every problem found in segment rules, when the rules were refused.
+	Issues []ErrorIssuesItem `json:"issues,omitzero"`
+	// Errors: Every problem found in a design, when the design was refused.
+	Errors []ErrorErrorsItem `json:"errors,omitzero"`
+}
+
+type ErrorErrorsItem struct {
+	Path    *string `json:"path,omitzero"`
+	Message *string `json:"message,omitzero"`
+	BlockID *string `json:"blockId,omitzero"`
+}
+
+type ErrorIssuesItem struct {
+	Path    *string `json:"path,omitzero"`
+	Code    *string `json:"code,omitzero"`
+	Message *string `json:"message,omitzero"`
+}
+
+type EstimateEmailValidationParams struct {
+	Emails []string `json:"emails"`
 }
 
 type ExchangeCliDeviceCodeParams struct {
@@ -2117,6 +2525,34 @@ type ForwardInboxThreadEmailParamsAttachmentsItem struct {
 	Inline *bool `json:"inline,omitzero"`
 }
 
+type ForwardingRule struct {
+	Object   string `json:"object"`
+	ID       string `json:"id"`
+	DomainID string `json:"domain_id"`
+	// LocalPart: The part before the @. Empty for every address on the domain; a rule for one address wins over it.
+	LocalPart string `json:"local_part"`
+	// Address: The address the rule covers, or *@domain for every address
+	Address      string                           `json:"address"`
+	Enabled      bool                             `json:"enabled"`
+	Destinations []ForwardingRuleDestinationsItem `json:"destinations"`
+	CreatedAt    string                           `json:"created_at"`
+	UpdatedAt    string                           `json:"updated_at"`
+	// Confirmations: Only on create and update: each confirmation link the change asked for and whether it went out.
+	Confirmations []ForwardingRuleConfirmationsItem `json:"confirmations,omitzero"`
+}
+
+type ForwardingRuleConfirmationsItem struct {
+	Email  *string `json:"email,omitzero"`
+	Result *string `json:"result,omitzero"`
+}
+
+type ForwardingRuleDestinationsItem struct {
+	Email string `json:"email"`
+	// Status: Mail is forwarded only to confirmed destinations. declined: the owner said no and cannot be asked again by this team.
+	Status      string  `json:"status"`
+	ConfirmedAt *string `json:"confirmed_at"`
+}
+
 type GetAccountActivationResponse struct {
 	Status        string `json:"status"`
 	Plan          string `json:"plan"`
@@ -2159,7 +2595,7 @@ type GetCapabilitiesResponse struct {
 }
 
 type GetCapabilitiesResponseAccount struct {
-	// Tier: The team's plan: free, starter, growth or scale, the same for every member's key; rate_limit.per_second follows it. A team that has no plan says free
+	// Tier: The team's plan: free, starter, growth, scale, scale_500k or scale_1m, the same for every member's key; rate_limit.per_second follows it. A team that
 	Tier *string `json:"tier,omitzero"`
 	// PlanStatus: paid, free, or none for a team that has no plan yet and cannot send until it chooses one or is granted the free plan.
 	PlanStatus *string `json:"plan_status,omitzero"`
@@ -2234,7 +2670,7 @@ type GetEmailMetricsResponse struct {
 	Granularity string   `json:"granularity"`
 	// Totals: One value per requested metric: counts are integers, rates percentages with one decimal.
 	Totals map[string]float64 `json:"totals"`
-	// Data: One row per combination of the requested dimensions, with the requested metrics. Absent when no dimensions are requested.
+	// Data: One row per combination of the requested dimensions, with the requested metrics, ordered by period, then by domain, email or broadcast id (rows with n
 	Data []GetEmailMetricsResponseDataItem `json:"data,omitzero"`
 	// Providers: With include=providers: one row per mailbox provider with at least one sent email, most sent first. A recipient domain not classified yet counts as ot
 	Providers []MailboxProviderMetrics `json:"providers,omitzero"`
@@ -2702,12 +3138,25 @@ type ListBroadcastsQuery struct {
 	Status   *string `json:"status,omitzero"`
 	Q        *string `json:"q,omitzero"`
 	Archived *string `json:"archived,omitzero"`
+	Limit    *int64  `json:"limit,omitzero"`
+	Page     *int64  `json:"page,omitzero"`
 }
 
 type ListClickedLinksQuery struct {
 	Days     *int64  `json:"days,omitzero"`
 	DomainID *string `json:"domain_id,omitzero"`
 	URL      *string `json:"url,omitzero"`
+}
+
+type ListContactImportsQuery struct {
+	Limit *int64 `json:"limit,omitzero"`
+	Page  *int64 `json:"page,omitzero"`
+}
+
+type ListContactImportsResponse struct {
+	Object  string             `json:"object"`
+	HasMore bool               `json:"has_more"`
+	Data    []ContactImportJob `json:"data"`
 }
 
 type ListContactPropertiesResponse struct {
@@ -2726,6 +3175,13 @@ type ListContactsQuery struct {
 	Page       *int64  `json:"page,omitzero"`
 }
 
+type ListDMARCDomainSourcesQuery struct {
+	From  *string `json:"from,omitzero"`
+	To    *string `json:"to,omitzero"`
+	Limit *int64  `json:"limit,omitzero"`
+	Page  *int64  `json:"page,omitzero"`
+}
+
 type ListDomainsResponse struct {
 	Object  string           `json:"object"`
 	HasMore bool             `json:"has_more"`
@@ -2733,12 +3189,13 @@ type ListDomainsResponse struct {
 }
 
 type ListEmailsQuery struct {
-	Limit  *int64  `json:"limit,omitzero"`
-	Page   *int64  `json:"page,omitzero"`
-	Status *string `json:"status,omitzero"`
-	To     *string `json:"to,omitzero"`
-	After  *string `json:"after,omitzero"`
-	Before *string `json:"before,omitzero"`
+	Limit   *int64  `json:"limit,omitzero"`
+	Page    *int64  `json:"page,omitzero"`
+	Status  *string `json:"status,omitzero"`
+	To      *string `json:"to,omitzero"`
+	Subject *string `json:"subject,omitzero"`
+	After   *string `json:"after,omitzero"`
+	Before  *string `json:"before,omitzero"`
 }
 
 type ListEventsQuery struct {
@@ -2764,6 +3221,12 @@ type ListFormSubmissionsResponse struct {
 	Object  string           `json:"object"`
 	HasMore bool             `json:"has_more"`
 	Data    []FormSubmission `json:"data"`
+}
+
+type ListForwardingRulesResponse struct {
+	Object  string           `json:"object"`
+	HasMore bool             `json:"has_more"`
+	Data    []ForwardingRule `json:"data"`
 }
 
 type ListInboxDraftsQuery struct {
@@ -2862,6 +3325,20 @@ type ListPendingSignupsQuery struct {
 	Q       *string `json:"q,omitzero"`
 }
 
+type ListPlacementTestsQuery struct {
+	Limit  *int64  `json:"limit,omitzero"`
+	After  *string `json:"after,omitzero"`
+	Before *string `json:"before,omitzero"`
+}
+
+type ListPlacementTestsResponse struct {
+	Object  string          `json:"object"`
+	HasMore bool            `json:"has_more"`
+	Data    []PlacementTest `json:"data"`
+	// Allowance: Inbox placement tests the team's plan includes per calendar month (UTC). Tests that failed to start do not count.
+	Allowance *PlacementAllowance `json:"allowance,omitzero"`
+}
+
 type ListReceivedEmailAttachmentsResponse struct {
 	Object *string              `json:"object,omitzero"`
 	Data   []ReceivedAttachment `json:"data,omitzero"`
@@ -2885,6 +3362,24 @@ type ListReceivedEmailsResponse struct {
 	UnreadCount *int64 `json:"unread_count,omitzero"`
 }
 
+type ListRequestLogsQuery struct {
+	Limit    *int64  `json:"limit,omitzero"`
+	After    *string `json:"after,omitzero"`
+	Before   *string `json:"before,omitzero"`
+	Status   *string `json:"status,omitzero"`
+	Method   *string `json:"method,omitzero"`
+	Endpoint *string `json:"endpoint,omitzero"`
+	APIKeyID *string `json:"api_key_id,omitzero"`
+	From     *string `json:"from,omitzero"`
+	To       *string `json:"to,omitzero"`
+}
+
+type ListRequestLogsResponse struct {
+	Object  string       `json:"object"`
+	HasMore bool         `json:"has_more"`
+	Data    []RequestLog `json:"data"`
+}
+
 type ListSegmentContactsQuery struct {
 	Limit *int64 `json:"limit,omitzero"`
 	Page  *int64 `json:"page,omitzero"`
@@ -2894,6 +3389,7 @@ type ListSuppressionsQuery struct {
 	Q      *string `json:"q,omitzero"`
 	Reason *string `json:"reason,omitzero"`
 	Limit  *int64  `json:"limit,omitzero"`
+	Page   *int64  `json:"page,omitzero"`
 }
 
 type ListTeamInvitesResponse struct {
@@ -2909,10 +3405,11 @@ type ListTeamMembersResponse struct {
 }
 
 type ListTemplatesQuery struct {
-	Limit  *int64  `json:"limit,omitzero"`
-	After  *string `json:"after,omitzero"`
-	Before *string `json:"before,omitzero"`
-	Q      *string `json:"q,omitzero"`
+	Limit    *int64  `json:"limit,omitzero"`
+	After    *string `json:"after,omitzero"`
+	Before   *string `json:"before,omitzero"`
+	Q        *string `json:"q,omitzero"`
+	FolderID *string `json:"folder_id,omitzero"`
 }
 
 type ListWebhookDeliveriesQuery struct {
@@ -2925,6 +3422,19 @@ type ListWebhookDeliveriesResponse struct {
 	Object  *string           `json:"object,omitzero"`
 	HasMore *bool             `json:"has_more,omitzero"`
 	Data    []WebhookDelivery `json:"data,omitzero"`
+}
+
+type ListWebhookEventAttemptsItem struct {
+	ID             *string          `json:"id,omitzero"`
+	HTTPStatusCode Nullable[int64]  `json:"http_status_code,omitzero"`
+	Response       Nullable[string] `json:"response,omitzero"`
+	SentAt         Nullable[string] `json:"sent_at,omitzero"`
+	DurationMs     Nullable[int64]  `json:"duration_ms,omitzero"`
+}
+
+type ListWebhookEventAttemptsQuery struct {
+	Limit *int64  `json:"limit,omitzero"`
+	After *string `json:"after,omitzero"`
 }
 
 type ListWebhookEventAttemptsResponse struct {
@@ -3063,6 +3573,101 @@ type PendingSignupList struct {
 	ApprovableTotal int64 `json:"approvable_total"`
 	Page            int64 `json:"page"`
 	PerPage         int64 `json:"per_page"`
+}
+
+// PlacementAllowance: Inbox placement tests the team's plan includes per calendar month (UTC). Tests that failed to start do not count.
+type PlacementAllowance struct {
+	Limit int64 `json:"limit"`
+	Used  int64 `json:"used"`
+	// ResetsAt: Start of the next calendar month (UTC)
+	ResetsAt string `json:"resets_at"`
+}
+
+type PlacementResult struct {
+	// Name: The provider, numbered when it has more than one seed mailbox. Seed addresses are never shown.
+	Name         string `json:"name"`
+	Provider     string `json:"provider"`
+	ProviderName string `json:"provider_name"`
+	// Outcome: inbox; tab (a Gmail category tab or Outlook's Other inbox, see tab); spam; other (another folder); rejected (the provider bounced it, see error); miss
+	Outcome string  `json:"outcome"`
+	Tab     *string `json:"tab"`
+	// Folder: The provider's own folder name
+	Folder *string `json:"folder"`
+	// DelaySeconds: From the start of the test to arrival
+	DelaySeconds *int64  `json:"delay_seconds"`
+	ReceivedAt   *string `json:"received_at"`
+	// Auth: SPF, DKIM and DMARC as the receiving provider saw them
+	Auth PlacementResultAuth `json:"auth"`
+	// Headers: The provider's own headers, such as authentication-results and x-ms-exchange-organization-scl, lowercase names, raw values
+	Headers map[string]string `json:"headers"`
+	Error   *string           `json:"error"`
+}
+
+// PlacementResultAuth: SPF, DKIM and DMARC as the receiving provider saw them
+type PlacementResultAuth struct {
+	SPF   *string `json:"spf"`
+	DKIM  *string `json:"dkim"`
+	DMARC *string `json:"dmarc"`
+}
+
+// PlacementSummary: How many seed mailboxes ended in each outcome.
+type PlacementSummary struct {
+	Total    int64 `json:"total"`
+	Inbox    int64 `json:"inbox"`
+	Tab      int64 `json:"tab"`
+	Spam     int64 `json:"spam"`
+	Other    int64 `json:"other"`
+	Rejected int64 `json:"rejected"`
+	Missing  int64 `json:"missing"`
+	Skipped  int64 `json:"skipped"`
+	Pending  int64 `json:"pending"`
+}
+
+type PlacementTest struct {
+	Object string `json:"object"`
+	ID     string `json:"id"`
+	// Status: done when every seed has an outcome or after 15 minutes
+	Status  string              `json:"status"`
+	Source  PlacementTestSource `json:"source"`
+	From    string              `json:"from"`
+	Subject string              `json:"subject"`
+	// Error: Why the test failed, when it did
+	Error *string `json:"error"`
+	// Summary: How many seed mailboxes ended in each outcome.
+	Summary    PlacementSummary `json:"summary"`
+	CreatedAt  string           `json:"created_at"`
+	StartedAt  *string          `json:"started_at"`
+	FinishedAt *string          `json:"finished_at"`
+}
+
+type PlacementTestDetail struct {
+	Object string `json:"object"`
+	ID     string `json:"id"`
+	// Status: done when every seed has an outcome or after 15 minutes
+	Status  string                    `json:"status"`
+	Source  PlacementTestDetailSource `json:"source"`
+	From    string                    `json:"from"`
+	Subject string                    `json:"subject"`
+	// Error: Why the test failed, when it did
+	Error *string `json:"error"`
+	// Summary: How many seed mailboxes ended in each outcome.
+	Summary    PlacementSummary  `json:"summary"`
+	CreatedAt  string            `json:"created_at"`
+	StartedAt  *string           `json:"started_at"`
+	FinishedAt *string           `json:"finished_at"`
+	Results    []PlacementResult `json:"results"`
+}
+
+type PlacementTestDetailSource struct {
+	Type string `json:"type"`
+	// ID: The template id or alias as given, or the broadcast id; null for html
+	ID *string `json:"id"`
+}
+
+type PlacementTestSource struct {
+	Type string `json:"type"`
+	// ID: The template id or alias as given, or the broadcast id; null for html
+	ID *string `json:"id"`
 }
 
 type PreviewFormWelcomeEmailParams struct {
@@ -3250,6 +3855,64 @@ type RequestFreeTrialResponse struct {
 	Message   string `json:"message"`
 }
 
+type RequestLog struct {
+	Object    string `json:"object"`
+	ID        string `json:"id"`
+	CreatedAt string `json:"created_at"`
+	// Endpoint: The path as an endpoint, with ids as :id.
+	Endpoint       string `json:"endpoint"`
+	Method         string `json:"method"`
+	ResponseStatus int64  `json:"response_status"`
+	// UserAgent: Cut to 256 characters.
+	UserAgent *string `json:"user_agent"`
+	// Path: Not in Resend. The path that was called, without the query.
+	Path string `json:"path"`
+	// APIKeyID: Not in Resend. The key that made the call; null once the key is deleted.
+	APIKeyID *string `json:"api_key_id"`
+	// DurationMs: Not in Resend. Time to the response, in milliseconds.
+	DurationMs int64 `json:"duration_ms"`
+	// Source: Not in Resend. mcp for calls made through the MCP server.
+	Source string `json:"source"`
+	// EmailIDs: Not in Resend. Emails the call created.
+	EmailIDs []string `json:"email_ids"`
+}
+
+type RequestLogDetail struct {
+	Object    string `json:"object"`
+	ID        string `json:"id"`
+	CreatedAt string `json:"created_at"`
+	// Endpoint: The path as an endpoint, with ids as :id.
+	Endpoint       string `json:"endpoint"`
+	Method         string `json:"method"`
+	ResponseStatus int64  `json:"response_status"`
+	// UserAgent: Cut to 256 characters.
+	UserAgent *string `json:"user_agent"`
+	// Path: Not in Resend. The path that was called, without the query.
+	Path string `json:"path"`
+	// APIKeyID: Not in Resend. The key that made the call; null once the key is deleted.
+	APIKeyID *string `json:"api_key_id"`
+	// DurationMs: Not in Resend. Time to the response, in milliseconds.
+	DurationMs int64 `json:"duration_ms"`
+	// Source: Not in Resend. mcp for calls made through the MCP server.
+	Source string `json:"source"`
+	// EmailIDs: Not in Resend. Emails the call created.
+	EmailIDs []string `json:"email_ids"`
+	// RequestBody: The JSON body sent. As stored: secrets are replaced with "[redacted]", email content and attachment content with their size, long arrays and bodies ar
+	RequestBody any `json:"request_body"`
+	// ResponseBody: The JSON body returned. As stored: secrets are replaced with "[redacted]", email content and attachment content with their size, long arrays and bodie
+	ResponseBody any `json:"response_body"`
+}
+
+type ResendForwardingConfirmationResponse struct {
+	Object *string                                        `json:"object,omitzero"`
+	Data   []ResendForwardingConfirmationResponseDataItem `json:"data,omitzero"`
+}
+
+type ResendForwardingConfirmationResponseDataItem struct {
+	Email  *string `json:"email,omitzero"`
+	Result *string `json:"result,omitzero"`
+}
+
 type RetryWebhookDeliveryResponse struct {
 	Success  *bool            `json:"success,omitzero"`
 	Message  *string          `json:"message,omitzero"`
@@ -3268,6 +3931,52 @@ type RotateWebhookSigningSecretResponse struct {
 	SigningSecret *string `json:"signing_secret,omitzero"`
 }
 
+type SecurityChecks struct {
+	Object string `json:"object"`
+	// TeamID: The team the checks are for: the caller's team.
+	TeamID string `json:"team_id"`
+	// Status: failed: the last run could not finish; checks is empty and the run is tried again within the hour.
+	Status string `json:"status"`
+	// Score: Out of 100: the share of the weight of the checks that could run that the team earned. pass earns a check's whole weight, warn half, fail none; unknow
+	Score   *int64 `json:"score"`
+	RanAt   string `json:"ran_at"`
+	Trigger string `json:"trigger"`
+	// NextRunAt: When the scheduled run takes the team again: a week after ran_at, a day after on Scale plans, an hour after a failed run.
+	NextRunAt string `json:"next_run_at"`
+	// DetailsVisible: true when the checks carry affected lists: the caller is an owner or admin.
+	DetailsVisible bool                       `json:"details_visible"`
+	Checks         []SecurityChecksChecksItem `json:"checks"`
+}
+
+type SecurityChecksChecksItem struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Severity string `json:"severity"`
+	// Weight: 15 for high, 10 for medium, 5 for low.
+	Weight int64 `json:"weight"`
+	// Status: unknown: SMTPfast has no data to decide; summary says why.
+	Status string `json:"status"`
+	// Summary: What the check found, in counts. Never names a member.
+	Summary       string  `json:"summary"`
+	FixHint       *string `json:"fix_hint"`
+	AffectedCount int64   `json:"affected_count"`
+	// Affected: Owners and admins only, and only the kinds of item the key can read; affected_count counts them all.
+	Affected []SecurityChecksChecksItemAffectedItem `json:"affected,omitzero"`
+}
+
+type SecurityChecksChecksItemAffectedItem struct {
+	Type string `json:"type"`
+	// ID: A user ID for a member, an API key, domain or webhook ID, or the grant of a connected app.
+	ID string `json:"id"`
+	// Label: The member's email, key name, app name, domain, or the host of a webhook URL. Never a key value, secret or full webhook URL.
+	Label  *string `json:"label"`
+	Detail *string `json:"detail"`
+	// MemberEmail: For an app: the member who connected it.
+	MemberEmail Nullable[string] `json:"member_email,omitzero"`
+	// APIKeyID: For an app: the ID of its live access key; DELETE /v1/api-keys/{id} with it disconnects the app. null once the app is gone.
+	APIKeyID Nullable[string] `json:"api_key_id,omitzero"`
+}
+
 type Segment struct {
 	ID           string           `json:"id"`
 	Name         string           `json:"name"`
@@ -3276,7 +3985,35 @@ type Segment struct {
 	ContactCount *int64           `json:"contact_count,omitzero"`
 	CreatedAt    *string          `json:"created_at,omitzero"`
 	UpdatedAt    *string          `json:"updated_at,omitzero"`
-	Object       *string          `json:"object,omitzero"`
+	// Type: manual: you add and remove contacts. dynamic: rules decide who is in it.
+	Type *string `json:"type,omitzero"`
+	// Rules: The rules of a dynamic segment; null for a manual one.
+	Rules Nullable[SegmentRules] `json:"rules,omitzero"`
+	// MemberCount: Contacts in the segment at its last count. null until a dynamic segment's first count ends.
+	MemberCount Nullable[int64] `json:"member_count,omitzero"`
+	// ComputedAt: When a dynamic segment's members were last counted. Members are counted again every 15 minutes, so time-window conditions can be up to 15 minutes behi
+	ComputedAt Nullable[string] `json:"computed_at,omitzero"`
+	// Status: building: the members are being counted. ready: they match the rules as of computed_at. error: the last count failed and the members stay as they were
+	Status *string `json:"status,omitzero"`
+	// Error: Why the last count failed, when status is error.
+	Error  Nullable[string] `json:"error,omitzero"`
+	Object *string          `json:"object,omitzero"`
+}
+
+type SegmentCondition struct {
+	Type string `json:"type"`
+	// Field: contact.<property>, or contact.email, contact.first_name, contact.last_name.
+	Field    *string `json:"field,omitzero"`
+	Operator *string `json:"operator,omitzero"`
+	// Value: Not used by exists, not_exists and is_empty. A number for gt, gte, lt and lte.
+	Value   any     `json:"value,omitzero"`
+	State   *string `json:"state,omitzero"`
+	TopicID *string `json:"topic_id,omitzero"`
+	// Negate: true: contacts who do not meet the condition.
+	Negate     *bool   `json:"negate,omitzero"`
+	Activity   *string `json:"activity,omitzero"`
+	WithinDays *int64  `json:"within_days,omitzero"`
+	EventName  *string `json:"event_name,omitzero"`
 }
 
 type SegmentContactList struct {
@@ -3302,8 +4039,40 @@ type SegmentList struct {
 	Data         []SegmentSummary `json:"data"`
 	Total        int64            `json:"total"`
 	SegmentLimit int64            `json:"segment_limit"`
-	// Tier: The plan: free, starter, growth or scale.
+	// DynamicSegmentLimit: How many of the segments can be dynamic on the plan.
+	DynamicSegmentLimit *int64 `json:"dynamic_segment_limit,omitzero"`
+	// Tier: The plan: free, starter, growth, scale, scale_500k or scale_1m.
 	Tier *string `json:"tier,omitzero"`
+}
+
+type SegmentPreview struct {
+	Object string `json:"object"`
+	// Count: Contacts the rules match now.
+	Count int64 `json:"count"`
+	// Samples: Up to 10 of them, newest first.
+	Samples []SegmentPreviewSamplesItem `json:"samples"`
+}
+
+type SegmentPreviewRequest struct {
+	// Rules: Who is in a dynamic segment: contacts who meet all (or any) of 1 to 10 conditions. Conditions do not nest.
+	Rules SegmentRules `json:"rules"`
+	// Explain: Add matched_conditions to each sample.
+	Explain *bool `json:"explain,omitzero"`
+}
+
+type SegmentPreviewSamplesItem struct {
+	ID        string  `json:"id"`
+	Email     string  `json:"email"`
+	FirstName *string `json:"first_name"`
+	LastName  *string `json:"last_name"`
+	// MatchedConditions: With explain: one entry per condition, in order, true when the contact meets that condition on its own.
+	MatchedConditions []bool `json:"matched_conditions,omitzero"`
+}
+
+// SegmentRules: Who is in a dynamic segment: contacts who meet all (or any) of 1 to 10 conditions. Conditions do not nest.
+type SegmentRules struct {
+	Match      string             `json:"match"`
+	Conditions []SegmentCondition `json:"conditions"`
 }
 
 type SegmentSummary struct {
@@ -3314,6 +4083,18 @@ type SegmentSummary struct {
 	ContactCount *int64           `json:"contact_count,omitzero"`
 	CreatedAt    *string          `json:"created_at,omitzero"`
 	UpdatedAt    *string          `json:"updated_at,omitzero"`
+	// Type: manual: you add and remove contacts. dynamic: rules decide who is in it.
+	Type *string `json:"type,omitzero"`
+	// Rules: The rules of a dynamic segment; null for a manual one.
+	Rules Nullable[SegmentRules] `json:"rules,omitzero"`
+	// MemberCount: Contacts in the segment at its last count. null until a dynamic segment's first count ends.
+	MemberCount Nullable[int64] `json:"member_count,omitzero"`
+	// ComputedAt: When a dynamic segment's members were last counted. Members are counted again every 15 minutes, so time-window conditions can be up to 15 minutes behi
+	ComputedAt Nullable[string] `json:"computed_at,omitzero"`
+	// Status: building: the members are being counted. ready: they match the rules as of computed_at. error: the last count failed and the members stay as they were
+	Status *string `json:"status,omitzero"`
+	// Error: Why the last count failed, when status is error.
+	Error Nullable[string] `json:"error,omitzero"`
 }
 
 type SendAutomationStepTestParams struct {
@@ -3328,6 +4109,7 @@ type SendAutomationStepTestResponse struct {
 }
 
 type SendBroadcastParams struct {
+	// ScheduledAt: Send later, up to 30 days ahead: ISO 8601 or plain English such as "in 2 hours" or "tomorrow at 9am Europe/Sofia" (UTC unless a zone or offset is give
 	ScheduledAt *string `json:"scheduled_at,omitzero"`
 	// SendOverMinutes: Not in Resend. Spread the send evenly over this many minutes from the send time (or scheduled_at): recipient i of N goes out at start + i * window / N
 	SendOverMinutes *int64 `json:"send_over_minutes,omitzero"`
@@ -3350,7 +4132,7 @@ type SendEmailRequest struct {
 	Template *SendEmailRequestTemplate `json:"template,omitzero"`
 	// Attachments: Up to 10 files, base64 encoded, 10 MB each and 25 MB per message in total (413 over a limit). A content_id makes the part inline: reference it from th
 	Attachments []SendEmailRequestAttachmentsItem `json:"attachments,omitzero"`
-	// From: Sender email address (must belong to a verified domain)
+	// From: Sender on a verified domain. For POST /v1/emails only, teams with the test sender enabled can use onboarding@test.smtpfa.st for verified team addresse
 	From *string `json:"from,omitzero"`
 	// To: One recipient address, or a list of them
 	To StringList `json:"to"`
@@ -3364,9 +4146,9 @@ type SendEmailRequest struct {
 	Subject *string `json:"subject,omitzero"`
 	// Tags: Up to 50 name/value pairs. Returned by GET /v1/emails/{id} and on log events, and filterable in logs with tag=name:value. Webhook payloads do not incl
 	Tags []SendEmailRequestTagsItem `json:"tags,omitzero"`
-	// Headers: Custom headers, e.g. X-Entity-Ref-ID
+	// Headers: Custom headers, e.g. X-Entity-Ref-ID. Names are case-insensitive: two keys that differ only in letter case (OTP-Token and otp-token) are a 400. One-ti
 	Headers map[string]string `json:"headers,omitzero"`
-	// ScheduledAt: Send later, up to 30 days ahead (ISO 8601)
+	// ScheduledAt: Send later, up to 30 days ahead. ISO 8601 (2026-08-05T11:52:01Z) or plain English, as at Resend: "in 2 hours", "in 30 minutes", "tomorrow at 9am", "mo
 	ScheduledAt *string `json:"scheduled_at,omitzero"`
 	// Category: Defaults to marketing. Label receipts, password resets and other transactional mail transactional so a marketing opt-out does not block them; unlabell
 	Category *string `json:"category,omitzero"`
@@ -3374,7 +4156,7 @@ type SendEmailRequest struct {
 	TopicID Nullable[string] `json:"topic_id,omitzero"`
 	// TrackClicks: Not in Resend, which sets tracking per domain. Rewrite this email's links through the click tracker (true) or send them exactly as written (false). Le
 	TrackClicks *bool `json:"track_clicks,omitzero"`
-	// TrackOpens: Not in Resend. Add the open-tracking pixel to this email (true) or not (false). Left out, the account's tracking settings apply. Over SMTP, set the X-
+	// TrackOpens: Not in Resend. Add the open-tracking pixel to this email (true) or not (false). Left out, the sending domain's tracking settings apply. Over SMTP, set
 	TrackOpens *bool `json:"track_opens,omitzero"`
 	// HTML: HTML body of the email. Include `{{unsubscribe_url}}` (or the Resend-compatible `{{{RESEND_UNSUBSCRIBE_URL}}}`) anywhere in the body and SMTPfast subs
 	HTML *string `json:"html,omitzero"`
@@ -3409,6 +4191,8 @@ type SendEmailRequestTemplate struct {
 // SendEmailResponse: The id of the accepted email, as Resend returns it. Fetch the email with GET /v1/emails/{id}.
 type SendEmailResponse struct {
 	ID string `json:"id"`
+	// ScheduledAt: Not in Resend's response. Present only for a scheduled email: the send time scheduled_at resolved to, in UTC.
+	ScheduledAt *string `json:"scheduled_at,omitzero"`
 	// Warnings: Not in Resend. Present only when the send was accepted with something to check. category_not_set: the request had no category (and no X-SMTPfast-Categ
 	Warnings []SendWarning `json:"warnings,omitzero"`
 }
@@ -3687,12 +4471,26 @@ type Template struct {
 	Markdown Nullable[string] `json:"markdown,omitzero"`
 	// Category: Not in Resend.
 	Category Nullable[string] `json:"category,omitzero"`
+	// FolderID: Not in Resend. The template folder it is in, or null.
+	FolderID Nullable[string] `json:"folder_id,omitzero"`
+	// Design: Not in Resend. The visual email html and text were rendered from, or null. Present only while the visual editor is enabled for the team.
+	Design Nullable[EmailDesign] `json:"design,omitzero"`
 }
 
 type TemplateDeleted struct {
 	Object  *string `json:"object,omitzero"`
 	ID      *string `json:"id,omitzero"`
 	Deleted *bool   `json:"deleted,omitzero"`
+	// Warning: Not in Resend. Set when paused or draft automations still name the template: their email step will not send until it names another one.
+	Warning *string `json:"warning,omitzero"`
+	// Automations: Not in Resend. The automations the warning (or a 409 used_by_automation) is about.
+	Automations []TemplateDeletedAutomationsItem `json:"automations,omitzero"`
+}
+
+type TemplateDeletedAutomationsItem struct {
+	ID     *string `json:"id,omitzero"`
+	Name   *string `json:"name,omitzero"`
+	Status *string `json:"status,omitzero"`
 }
 
 // TemplateError: Resend's error shape, plus error with the same text as message.
@@ -3702,6 +4500,43 @@ type TemplateError struct {
 	Name    *string `json:"name,omitzero"`
 	Message *string `json:"message,omitzero"`
 	Error   *string `json:"error,omitzero"`
+	// Errors: Not in Resend. Every problem found in a design, when the design was refused.
+	Errors []TemplateErrorErrorsItem `json:"errors,omitzero"`
+}
+
+type TemplateErrorErrorsItem struct {
+	Path    *string `json:"path,omitzero"`
+	Message *string `json:"message,omitzero"`
+	BlockID *string `json:"blockId,omitzero"`
+}
+
+// TemplateFolder: Not in Resend. A folder of templates, one level deep.
+type TemplateFolder struct {
+	Object        *string `json:"object,omitzero"`
+	ID            *string `json:"id,omitzero"`
+	Name          *string `json:"name,omitzero"`
+	TemplateCount *int64  `json:"template_count,omitzero"`
+	CreatedAt     *string `json:"created_at,omitzero"`
+	UpdatedAt     *string `json:"updated_at,omitzero"`
+}
+
+type TemplateFolderDeleted struct {
+	Object  *string `json:"object,omitzero"`
+	ID      *string `json:"id,omitzero"`
+	Deleted *bool   `json:"deleted,omitzero"`
+	// TemplatesMoved: Templates that moved to no folder.
+	TemplatesMoved *int64 `json:"templates_moved,omitzero"`
+}
+
+type TemplateFolderList struct {
+	Object  string           `json:"object"`
+	Data    []TemplateFolder `json:"data"`
+	HasMore bool             `json:"has_more"`
+}
+
+type TemplateFolderRequest struct {
+	// Name: Unique in the team. Leading and trailing spaces are trimmed.
+	Name string `json:"name"`
 }
 
 type TemplateList struct {
@@ -3736,6 +4571,8 @@ type TemplateSummary struct {
 	Subject Nullable[string] `json:"subject,omitzero"`
 	// Category: Not in Resend.
 	Category Nullable[string] `json:"category,omitzero"`
+	// FolderID: Not in Resend. The template folder it is in, or null.
+	FolderID Nullable[string] `json:"folder_id,omitzero"`
 	// HasUnpublishedVersions: Not in Resend's list rows.
 	HasUnpublishedVersions *bool `json:"has_unpublished_versions,omitzero"`
 }
@@ -3814,6 +4651,8 @@ type UpdateAPIKeyParams struct {
 	SendLimitPerDay Nullable[int64] `json:"send_limit_per_day,omitzero"`
 	// AllowedRecipients: Addresses and @domain entries the key may send to. null: anyone.
 	AllowedRecipients Nullable[[]string] `json:"allowed_recipients,omitzero"`
+	// DomainID: Resend's domain_id: the id of one of the team's domains. The key sends only from addresses at exactly that domain (other From domains get 403 key_rest
+	DomainID Nullable[string] `json:"domain_id,omitzero"`
 }
 
 type UpdateAgentParams struct {
@@ -3850,21 +4689,30 @@ type UpdateBroadcastRequest struct {
 	// TemplateID: Not in Resend, and only on create (PATCH ignores it). Start from a template (id or alias): its current content, as the template editor shows it, is co
 	TemplateID *string `json:"template_id,omitzero"`
 	// From: Sender on a verified domain. Give it a display name, "Acme <updates@example.com>": without one most inboxes, Gmail among them, show the local part ("u
-	From        *string          `json:"from,omitzero"`
-	ReplyTo     Nullable[string] `json:"reply_to,omitzero"`
-	Subject     *string          `json:"subject,omitzero"`
+	From    *string          `json:"from,omitzero"`
+	ReplyTo Nullable[string] `json:"reply_to,omitzero"`
+	Subject *string          `json:"subject,omitzero"`
+	// PreviewText: The inbox preview line. On update, null leaves it as it is; send "" to clear it. With a design, it is rendered into the HTML.
 	PreviewText Nullable[string] `json:"preview_text,omitzero"`
 	// Markdown: Markdown body. Must include {{unsubscribe_url}} or {{{RESEND_UNSUBSCRIBE_URL}}} before sending.
 	Markdown *string `json:"markdown,omitzero"`
 	// HTML: HTML body, at most 100,000 characters. HTML with merge tags is parsed to place each value, so it must stay within 131,072 characters, 10,000 tags, 300
 	HTML Nullable[string] `json:"html,omitzero"`
 	Text Nullable[string] `json:"text,omitzero"`
+	// Design: Not in Resend. A visual email as blocks. SMTPfast renders html and text from it on every save, so it cannot be sent with html, markdown or text (400).
+	Design Nullable[EmailDesign] `json:"design,omitzero"`
 	// TrackOpens: Add the open-tracking pixel to each email. Available on every plan.
 	TrackOpens *bool `json:"track_opens,omitzero"`
 	// TrackClicks: Send each link through the click tracker. Available on every plan.
 	TrackClicks *bool `json:"track_clicks,omitzero"`
 	// SendOverMinutes: Not in Resend. Spread the send evenly over this many minutes from the send time (or scheduled_at): recipient i of N goes out at start + i * window / N
 	SendOverMinutes Nullable[int64] `json:"send_over_minutes,omitzero"`
+	// Send: Only on create (PATCH ignores it). true sends the new broadcast at once, as POST /v1/broadcasts/{id}/send does. A key with inbox, recipient, send or d
+	Send *bool `json:"send,omitzero"`
+	// ScheduledAt: Only on create (PATCH ignores it). Schedule the new broadcast, up to 30 days ahead: ISO 8601 or plain English such as "in 2 hours" or "tomorrow at 9am
+	ScheduledAt *string `json:"scheduled_at,omitzero"`
+	// ExpectedUpdatedAt: Not in Resend. The updated_at you loaded. The change is refused with 409 if the broadcast changed since.
+	ExpectedUpdatedAt *string `json:"expected_updated_at,omitzero"`
 }
 
 type UpdateContactPropertyParams struct {
@@ -3904,7 +4752,13 @@ type UpdateContactTopicsResponse struct {
 }
 
 type UpdateDomainReceivingParams struct {
-	ReceivingEnabled *bool `json:"receiving_enabled,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking *bool `json:"open_tracking,omitzero"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking *bool `json:"click_tracking,omitzero"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking *bool `json:"transactional_tracking,omitzero"`
+	ReceivingEnabled      *bool `json:"receiving_enabled,omitzero"`
 	// FeedbackForwarding: Email bounce and complaint copies to the Return-Path address. Off for new domains.
 	FeedbackForwarding *bool `json:"feedback_forwarding,omitzero"`
 }
@@ -3912,12 +4766,18 @@ type UpdateDomainReceivingParams struct {
 type UpdateDomainReceivingResponse struct {
 	ID        *string          `json:"id,omitzero"`
 	Receiving *DomainReceiving `json:"receiving,omitzero"`
+	// OpenTracking: Add an open pixel to emails from this domain. On for new domains.
+	OpenTracking *bool `json:"open_tracking,omitzero"`
+	// ClickTracking: Rewrite links to record clicks. On for new domains.
+	ClickTracking *bool `json:"click_tracking,omitzero"`
+	// TransactionalTracking: Apply the domain's tracking settings to transactional email. On for new domains. A per-email choice takes precedence.
+	TransactionalTracking *bool `json:"transactional_tracking,omitzero"`
 	// FeedbackForwarding: Present when feedback_forwarding was sent
 	FeedbackForwarding *bool `json:"feedback_forwarding,omitzero"`
 }
 
 type UpdateEmailParams struct {
-	// ScheduledAt: New send time in ISO 8601. Must be in the future and within 30 days.
+	// ScheduledAt: New send time: ISO 8601 or plain English such as "in 2 hours" or "tomorrow at 9am Europe/Sofia" (UTC unless a zone or offset is given). Must be in the
 	ScheduledAt string `json:"scheduled_at"`
 }
 
@@ -3925,6 +4785,14 @@ type UpdateEmailResponse struct {
 	Object      string `json:"object"`
 	ID          string `json:"id"`
 	ScheduledAt string `json:"scheduled_at"`
+}
+
+type UpdateForwardingRuleParams struct {
+	// LocalPart: The part before the @; empty or * for every address on the domain
+	LocalPart *string `json:"local_part,omitzero"`
+	// Destinations: The full list. A destination on a domain that receives mail on SMTPfast is refused.
+	Destinations []string `json:"destinations,omitzero"`
+	Enabled      *bool    `json:"enabled,omitzero"`
 }
 
 type UpdateInboxDraftParams struct {
@@ -3994,6 +4862,10 @@ type UpdateSegmentRequest struct {
 	Name        *string          `json:"name,omitzero"`
 	Description Nullable[string] `json:"description,omitzero"`
 	Color       Nullable[string] `json:"color,omitzero"`
+	// Type: Only the segment's own type; a segment's type cannot change.
+	Type *string `json:"type,omitzero"`
+	// Rules: Who is in a dynamic segment: contacts who meet all (or any) of 1 to 10 conditions. Conditions do not nest.
+	Rules *SegmentRules `json:"rules,omitzero"`
 }
 
 // UpdateSignupFormRequest: Only the fields sent change. Keys are snake_case, as in the form object. The older camelCase spelling of each key (buttonText, doubleOptIn, welcomeEma
@@ -4066,7 +4938,11 @@ type UpdateTemplateRequest struct {
 	// PreviewText: Not in Resend. The inbox preview line, put into the email as a hidden first line.
 	PreviewText Nullable[string] `json:"preview_text,omitzero"`
 	// Category: Not in Resend. A label for grouping templates in the dashboard.
-	Category  Nullable[string]             `json:"category,omitzero"`
+	Category Nullable[string] `json:"category,omitzero"`
+	// FolderID: Not in Resend. The template folder to put it in (see /v1/template-folders); null takes it out of its folder. An unknown folder answers 404. Changing o
+	FolderID Nullable[string] `json:"folder_id,omitzero"`
+	// Design: Not in Resend. A visual email as blocks. SMTPfast renders html and text from it on every save, so it cannot be sent with html, markdown or text (400).
+	Design    Nullable[EmailDesign]        `json:"design,omitzero"`
 	Variables Nullable[[]TemplateVariable] `json:"variables,omitzero"`
 	// ExpectedUpdatedAt: Not in Resend. The updated_at you loaded. If the template changed since, the update is refused with 409 revision_conflict instead of overwriting the n
 	ExpectedUpdatedAt *string `json:"expected_updated_at,omitzero"`
@@ -4090,10 +4966,12 @@ type UpdateWebhookRequest struct {
 }
 
 type Usage struct {
-	Object   string        `json:"object"`
-	Emails   UsageEmails   `json:"emails"`
-	Contacts UsageContacts `json:"contacts"`
-	Segments UsageSegments `json:"segments"`
+	Object string `json:"object"`
+	// EmailValidations: Mailbox checks reset with the monthly email allowance.
+	EmailValidations UsageEmailValidations `json:"email_validations"`
+	Emails           UsageEmails           `json:"emails"`
+	Contacts         UsageContacts         `json:"contacts"`
+	Segments         UsageSegments         `json:"segments"`
 	// Broadcasts: Broadcasts queued, scheduled or sent this month
 	Broadcasts UsageBroadcasts `json:"broadcasts"`
 	// AICredits: Not offered: always 0, with a null next_increase_at
@@ -4135,6 +5013,14 @@ type UsageContacts struct {
 type UsageDomains struct {
 	Used  int64  `json:"used"`
 	Limit *int64 `json:"limit"`
+}
+
+// UsageEmailValidations: Mailbox checks reset with the monthly email allowance.
+type UsageEmailValidations struct {
+	// IncludedLimit: Mailbox checks included each month
+	IncludedLimit int64 `json:"included_limit"`
+	// IncludedRemaining: Included checks left this month
+	IncludedRemaining int64 `json:"included_remaining"`
 }
 
 type UsageEmails struct {
